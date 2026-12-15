@@ -50,7 +50,7 @@ This reproduces the offline type search in memory. The original decompile branch
 
 ## Initial feature
 
-Add a new gyroscope type named **Tracking Gyroscope** that automatically orients the grid toward a selected target. Initially support targeting by ore type through a radial ore selector wheel. Design targeting so future categories can be added without changing gyroscope control.
+Develop **Tracking Gyroscope** as a single-player prototype using an explicitly designated vanilla gyroscope. Tracking starts disabled. Keep research into a separate buildable block independent of the prototype roadmap.
 
 ## Working practices
 
@@ -95,11 +95,59 @@ Add a new gyroscope type named **Tracking Gyroscope** that automatically orients
 - At the end of a development session, summarize progress,
   outstanding issues and recommended next steps.
 
+## Technical architecture
+
+- Read Documentation/Feasibility.md before implementing
+  game integration.
+- Treat assembly inspection findings as evidence requiring
+  runtime validation.
+- Prefer native SE2 UI components.
+- Keep target providers independent of rotational control.
+- Keep UI operations separate from simulation operations.
+- Use existing game physics and available gyroscope torque.
+- Never directly teleport or rotate grid transforms.
+- Never bypass ore detector restrictions through raw
+  voxel scanning.
+- Prevent conflicting control commands on the same grid.
+- Preserve conventional gyroscope functionality.
+- Disable tracking safely when required data is unavailable.
+- Keep persistent plugin data separate from game saves.
+- Initially target single-player operation.
+
+## Tracking safeguards
+
+- Separate target providers, alignment controller, grid coordinator, game adapters and UI. Follow the approved requirements in DESIGN.md and the milestone order in TODO.md.
+- Balance native same-grid detector subscriptions and cleanup. Reject stale or ineligible targets. Never apply automatic thrust or manipulate grid transforms.
+- Allow only one controller per grid. Yield immediately to manual rotation and validate the target after a neutral interval before resuming. Translation alone must not suspend tracking.
+- Never modify vanilla save data. Restore uncertain block bindings disarmed. On failure, stop issuing tracking commands and return control to the game.
+- Keep planned milestones separate from verified implementation in the changelog.
+
+## Block development
+
+Use explicit per-block designation for the prototype. Preserve ordinary gyroscope behaviour and torque contributions. Designation alone must not enable tracking.
+
+A separate buildable Tracking Gyroscope remains the
+intended final objective.
+
+Do not replace vanilla block definitions or modify
+installed game content.
 
 ## Session checklist
 
 1. Read [DESIGN.md](DESIGN.md) before implementing any change. Review [TODO.md](TODO.md), [CHANGELOG.md](CHANGELOG.md) and the local Git status for outstanding work and existing edits.
-2. Consult [the feasibility report](Documentation/Feasibility.md) for API evidence and open questions. Its fallback designs are proposals. Record approved changes in DESIGN.md before relying on them.
+2. Consult [the feasibility report](Documentation/Feasibility.md) for API evidence and open questions. Follow its architecture. DESIGN.md governs approved behaviour where the report still describes proposals. Record approved changes in DESIGN.md before relying on them.
 3. For alignment work, use the mounted gyroscope's own local forward axis transformed into world space. The grid supplies the coordinate transform. Neither the cockpit nor the grid selects the aim axis. Check differently mounted gyros with the cockpit unchanged.
-4. Keep the initial selector focused on ore material. Obtain approval before adding target categories or substituting a designated vanilla gyro for the distinct buildable block.
+4. Keep the initial selector focused on ore material. Obtain approval before adding target categories.
 5. Record completed work under Unreleased in CHANGELOG.md. Keep unresolved decisions and validation tasks in TODO.md. Label static inspection, successful builds and in-game results separately. For documentation-only work, verify the files without building or launching SE2.
+
+## Milestone status report
+
+End every development milestone response, starting with 0.0.1, with a copyable plain-text code block for the user's other ChatGPT conversation. Keep it to five lines whenever possible. Use the current version and choose one result. Include exact error or warning text when relevant. State whether the user should keep SE2 running, close it or leave it closed. This recommendation does not authorize starting or stopping the game.
+
+```text
+VERSION: <version>
+RESULT: PASS / FAIL / PARTIAL
+VERIFIED: <brief summary of successful checks>
+ISSUES: <None, or brief description with exact errors>
+NEXT: <recommended next action and game state>
+```
