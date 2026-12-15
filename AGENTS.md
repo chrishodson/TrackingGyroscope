@@ -51,3 +51,55 @@ This reproduces the offline type search in memory. The original decompile branch
 ## Initial feature
 
 Add a new gyroscope type named **Tracking Gyroscope** that automatically orients the grid toward a selected target. Initially support targeting by ore type through a radial ore selector wheel. Design targeting so future categories can be added without changing gyroscope control.
+
+## Working practices
+
+- Read DESIGN.md before making implementation changes.
+- Treat confirmed design decisions as requirements.
+- Clearly distinguish confirmed requirements from proposals.
+- Ask before changing an agreed design decision.
+- Explain significant technical limitations in plain English.
+- Do not introduce unrelated features.
+- Prefer simple, maintainable implementations.
+- Avoid unnecessary dependencies.
+- Keep changes focused on the requested feature.
+- Update documentation when functionality changes.
+
+## Development workflow
+
+- Research actual game APIs before writing integration code.
+- Never fabricate API methods or signatures.
+- Build and verify changes before declaring them complete.
+- Clearly distinguish compiled, tested and untested features.
+- Maintain a known-working version before major changes.
+- Use local Git commits at meaningful milestones.
+- Do not commit broken builds without explicit approval.
+- Never push to a remote repository without permission.
+
+## Game integration
+
+- Prefer existing SE2 mechanics and UI conventions.
+- Preserve vanilla block behaviour.
+- Do not modify original game assets or assemblies.
+- Use the official prototype plugin loading mechanism.
+- Fail gracefully if an expected game API is unavailable.
+- Ensure disabling the plugin restores normal behaviour.
+- Avoid expensive operations every simulation tick.
+- Keep gameplay calculations independent of UI code.
+
+## Project continuity
+
+- Maintain DESIGN.md as the authoritative design document.
+- Maintain CHANGELOG.md for implemented changes.
+- Record outstanding technical issues in TODO.md.
+- At the end of a development session, summarize progress,
+  outstanding issues and recommended next steps.
+
+
+## Session checklist
+
+1. Read [DESIGN.md](DESIGN.md) before implementing any change. Review [TODO.md](TODO.md), [CHANGELOG.md](CHANGELOG.md) and the local Git status for outstanding work and existing edits.
+2. Consult [the feasibility report](Documentation/Feasibility.md) for API evidence and open questions. Its fallback designs are proposals. Record approved changes in DESIGN.md before relying on them.
+3. For alignment work, use the mounted gyroscope's own local forward axis transformed into world space. The grid supplies the coordinate transform. Neither the cockpit nor the grid selects the aim axis. Check differently mounted gyros with the cockpit unchanged.
+4. Keep the initial selector focused on ore material. Obtain approval before adding target categories or substituting a designated vanilla gyro for the distinct buildable block.
+5. Record completed work under Unreleased in CHANGELOG.md. Keep unresolved decisions and validation tasks in TODO.md. Label static inspection, successful builds and in-game results separately. For documentation-only work, verify the files without building or launching SE2.
