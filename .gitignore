@@ -1,0 +1,32 @@
+# Project-local dependencies and research
+/Tools/
+/.local/
+**/api-cache/
+**/decompiled/
+**/assemblies/
+*.dll
+*.pdb
+*.exe
+
+# .NET builds and packaging
+**/bin/
+**/obj/
+**/dist/
+**/artifacts/
+**/TestResults/
+*.nupkg
+*.log
+
+# Machine-specific settings
+Game2Dir.local.props
+*.local.props
+*.local.targets
+*.user
+*.suo
+.vs/
+.idea/
+.vscode/
+.env
+.env.local
+Thumbs.db
+Desktop.ini
