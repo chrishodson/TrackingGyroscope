@@ -1,0 +1,198 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Keen.Game2.Client.UI.TerminalScreen.ControlPanel;
+using SE2Core;
+
+namespace SE2TrackingGyroscope.Game;
+
+// All controls and selection state stay on the Avalonia UI thread.
+internal sealed class GyroInspector
+{
+    private static GyroInspector? active;
+    private readonly ControlPanelViewModel model;
+    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private readonly TextBlock label = new() { FontSize = 16, TextWrapping = TextWrapping.Wrap };
+    private readonly Button toggle = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly StackPanel panel = new() { Spacing = 6, Margin = new Thickness(8), IsVisible = false };
+    private readonly StackPanel wrapper = new();
+    private ScrollViewer? scroll;
+    private ItemsControl? list;
+    private Hooks.Request? current;
+    private Hooks.Reading? displayed;
+    private long sentAt;
+    private readonly Border[] markers = new Border[3];
+    private int misses;
+
+    private GyroInspector(ControlPanelViewModel vm)
+    {
+        model = vm;
+        panel.Children.Add(label);
+        // A signed dot plot stays in the inspector and disappears with the selection.
+        for (int i = 0; i < markers.Length; i++)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            var track = new Canvas { Width = 126, Height = 18 };
+            var bar = new Border { Width = 120, Height = 2, Background = Brushes.Gray };
+            Canvas.SetTop(bar, 8);
+            Canvas.SetLeft(bar, 3);
+            track.Children.Add(bar);
+            var zero = new Border { Width = 2, Height = 16, Background = Brushes.Gray };
+            Canvas.SetLeft(zero, 62);
+            track.Children.Add(zero);
+            markers[i] = new Border { Width = 6, Height = 10, Background = Brushes.Cyan };
+            Canvas.SetTop(markers[i], 4);
+            track.Children.Add(markers[i]);
+            row.Children.Add(new TextBlock { Text = "XYZ"[i] + "   -1" });
+            row.Children.Add(track);
+            row.Children.Add(new TextBlock { Text = "+1" });
+            panel.Children.Add(row);
+        }
+        panel.Children.Add(toggle);
+        toggle.Click += (_, _) => Guard(Change);
+        timer.Tick += (_, _) => Guard(Poll);
+    }
+
+    public static void Open(ControlPanelViewModel vm)
+    {
+        active?.Detach();
+        active = new GyroInspector(vm);
+        active.timer.Start();
+    }
+
+    public static void Close(ControlPanelViewModel vm)
+    {
+        if (active?.model != vm) return;
+        active.Detach();
+        active = null;
+    }
+
+    private void Guard(Action action)
+    {
+        if (active != this) return;
+        try { action(); }
+        catch (Exception ex)
+        {
+            Log.Write($"Inspector disabled: {ex}");
+            Close(model);
+        }
+    }
+
+    private void Reset()
+    {
+        Hooks.Submit(null);
+        current = null;
+        displayed = null;
+        sentAt = 0;
+        panel.IsVisible = false;
+        misses = 0;
+    }
+
+    private void Detach()
+    {
+        timer.Stop();
+        Reset();
+        wrapper.Children.Clear();
+        if (scroll?.Content == wrapper) scroll.Content = list;
+    }
+
+    private bool Mount()
+    {
+        if (scroll?.Content == wrapper) return true;
+        if (model.Inspector == null || Application.Current?.ApplicationLifetime is not
+            IClassicDesktopStyleApplicationLifetime { MainWindow: { } window }) return false;
+        // Look only for this inspector's native property list. Leave unknown layouts untouched.
+        var items = window.GetVisualDescendants().OfType<ItemsControl>().FirstOrDefault(x =>
+            x.IsEffectivelyVisible && ReferenceEquals(x.ItemsSource, model.Inspector.PropertyElements));
+        if (items?.GetVisualAncestors().OfType<ScrollViewer>().FirstOrDefault() is not { } host ||
+            !ReferenceEquals(host.Content, items)) return false;
+
+        list = items;
+        scroll = host;
+        host.Content = null;
+        try
+        {
+            wrapper.Children.Add(panel);
+            wrapper.Children.Add(items);
+            host.Content = wrapper;
+        }
+        catch
+        {
+            wrapper.Children.Clear();
+            host.Content = items;
+            throw;
+        }
+        Log.Write("Control Panel gyroscope inspector attached.");
+        return true;
+    }
+
+    private ControlPanelEntityViewModel? Selected() =>
+        model.BlockTerminalSelection.Count == 1
+            ? model.BlockTerminalSelection[0] as ControlPanelEntityViewModel : null;
+
+    private bool Matches(Hooks.Request r) =>
+        ReferenceEquals(r.World, Hooks.Server) && Selected() is { } selected &&
+        selected.Model.EntityId == r.Block && model.ControlPanelModel is { } view &&
+        view.InteractedEntity == r.Accessor;
+
+    private void Poll()
+    {
+        if (current != null && !Matches(current)) Reset();
+        if (sentAt != 0 && Environment.TickCount64 - sentAt > 3000) Reset();
+        if (sentAt != 0 || Hooks.Server is not { } world || Selected() is not { } selected ||
+            model.ControlPanelModel is not { } view) return;
+        current ??= new(world, view.InteractedEntity, selected.Model.EntityId, null, null);
+        sentAt = Environment.TickCount64;
+        Hooks.Submit(current);
+    }
+
+    private void Change()
+    {
+        if (current == null || displayed == null || !Matches(current)) { Reset(); return; }
+        toggle.IsEnabled = false;
+        sentAt = Environment.TickCount64;
+        current = current with { Desired = !displayed.Designated, ExpectedIdentity = displayed.Identity };
+        Hooks.Submit(current);
+    }
+
+    public static void Receive(Hooks.Request request, Hooks.Reading? reading)
+    {
+        if (active is { } view) view.Guard(() => view.Apply(request, reading));
+    }
+
+    private void Apply(Hooks.Request request, Hooks.Reading? reading)
+    {
+        if (!ReferenceEquals(request, current)) return;
+        if (!Matches(request)) { Reset(); return; }
+        sentAt = 0;
+        current = request with { Desired = null, ExpectedIdentity = null };
+        displayed = reading;
+        if (reading == null) { panel.IsVisible = false; return; }
+        if (misses >= 8) return;
+        if (!Mount())
+        {
+            if (++misses == 8) Log.Write("Gyroscope selected but terminal property list was not found.");
+            return;
+        }
+        var p = reading.Position;
+        var f = reading.Forward;
+        var m = reading.Mount;
+        string axis = Math.Abs(m.X) > .5 ? (m.X > 0 ? "+X" : "-X") :
+            Math.Abs(m.Y) > .5 ? (m.Y > 0 ? "+Y" : "-Y") : (m.Z > 0 ? "+Z" : "-Z");
+        label.Text = $"#{reading.Identity}  {Selected()?.DisplayName}  ·  cell {reading.Cell}\n" +
+            $"{(reading.Designated ? "Designated" : "Vanilla")}   |   Tracking OFF\n" +
+            $"Mount → grid {axis}\n" +
+            $"World m   {p.X:F2}, {p.Y:F2}, {p.Z:F2}\n" +
+            $"Forward   {f.X:F3}, {f.Y:F3}, {f.Z:F3}";
+        Canvas.SetLeft(markers[0], 60 + 60 * f.X);
+        Canvas.SetLeft(markers[1], 60 + 60 * f.Y);
+        Canvas.SetLeft(markers[2], 60 + 60 * f.Z);
+        toggle.Content = reading.Designated ? "Remove designation" : "Designate as Tracking Gyroscope";
+        toggle.IsEnabled = true;
+        panel.IsVisible = true;
+    }
+}

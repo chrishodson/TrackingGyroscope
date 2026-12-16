@@ -6,7 +6,7 @@ using SE2Core;
 namespace SE2TrackingGyroscope;
 
 /// <summary>
-/// Tracking Gyroscope lifecycle check. No gameplay hooks or commands.
+/// Session-only terminal designation. No flight or detector commands.
 ///
 /// Layout (keeps game updates cheap - see the skill's "Surviving game updates"):
 ///   Game\      the ONLY code that touches the game: feature declarations + hooks (Game\Hooks.cs)
@@ -30,7 +30,7 @@ public class TrackingGyroscopePlugin : IPlugin, IDisposable
         // a bootstrapper process too, long before the engine or Avalonia exist. Never patch,
         // bind ports or touch game/Avalonia types here.
         Log.Init("TrackingGyroscope");
-        Log.Write($"Plugin loaded. Tracking Gyroscope {typeof(TrackingGyroscopePlugin).Assembly.GetName().Version?.ToString(3)}. No gameplay hooks.");
+        Log.Write($"Plugin loaded. Tracking Gyroscope {typeof(TrackingGyroscopePlugin).Assembly.GetName().Version?.ToString(3)}. Designation only. Tracking OFF.");
         Log.Flush();
         _timer = new Timer(_ => Pump(), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(1));
     }

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.0.2 — 2026-12-16
+
+**Passed** identification and designation in the disposable single-player world.
+
+- Added a single-selection Control Panel inspector with a reversible session-only designation, block identity, position and mounted forward direction. The three signed indicators are visible only in the inspector.
+- Resolve the selected gyro and terminal access block in the same single-player session and require the same owning grid. Drop the designation on entity removal. No tracking, movement or detector logic.
+- Debug compilation and Keen's offline rebuild passed for 4.1.1.97. Nine offline pose and state checks passed.
+- All four hooks loaded. Runtime checks found no changes across 41 types and 48 members. The inspector distinguished two mounts 90 degrees apart. Gyro #3 replaced #2 at cell (-6, -8, -11) with a new identity. The player confirmed successful removal, replacement and normal manual flight.
+- Tracking stayed off. No plugin exceptions, stale-reference diagnostics or unexpected designation transitions appeared in the reviewed logs.
+- Monitor the 0.0.1 warning `Blacklisted module detected: 0Harmony.dll (injected by Harmony)` and `BlacklistedPlugin` tag. No suppression or workaround.
+
 ## 0.0.1 — 2026-12-15
 
 **Passed** the empty-plugin milestone in a disposable single-player world.

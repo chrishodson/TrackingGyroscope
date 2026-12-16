@@ -2,12 +2,15 @@
 
 ## Approved development roadmap
 
-0.0.1 passed initial runtime validation. Later milestones are planned. Follow [DESIGN.md](DESIGN.md) and the [feasibility report](Documentation/Feasibility.md). A milestone does not grant permission to download, install, write outside the project or launch the game.
+0.0.1 and 0.0.2 passed runtime validation. Follow [DESIGN.md](DESIGN.md) and the [feasibility report](Documentation/Feasibility.md). A milestone does not grant permission to download, install, write outside the project or launch the game.
 
 - [x] **0.0.1** Compile and load an empty plugin. Verify loading in the log.
   - [x] Scaffold, compile, deploy locally and pass Keen's offline compatibility checks against 4.1.1.97.
   - [x] Verified game loading and both session attachments on 2026-12-15. See the [changelog](CHANGELOG.md) for the Harmony warning.
-- [ ] **0.0.2** Identify and explicitly designate a vanilla gyroscope. Verify tracking starts disabled.
+- [x] **0.0.2** Identify and explicitly designate a vanilla gyroscope. Verify tracking starts disabled.
+  - [x] Implement terminal selection, session-only designation and mounted pose indicators. Compile and verify offline.
+  - [x] Verified two mounts, independent toggles, removal, replacement and manual flight on 2026-12-16.
+  - [ ] Continue monitoring the existing Harmony blacklist warning on future launches.
 - [ ] **0.0.3** Implement the radial ore selector wheel. Test localized materials, selection without detections, explicit off and cancellation.
 - [ ] **0.0.4** Integrate live same-grid ore detector data. Verify balanced subscriptions, power, range, filters, nearest eligible selection and switching stability.
 - [ ] **0.0.5** Display tracking status, target, distance and direction.

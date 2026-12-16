@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <EnableSourceLink>false</EnableSourceLink>
+  </PropertyGroup>
+  <Import Project="../SE2TrackingGyroscope/Game2Dir.local.props" />
+  <ItemGroup>
+    <Compile Include="../SE2TrackingGyroscope/Designations.cs" />
+    <Compile Include="../SE2TrackingGyroscope/Game/MountedPose.cs" />
+    <Reference Include="VRage.Core;VRage.Library">
+      <HintPath>$(Game2Dir)\%(Identity).dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>
