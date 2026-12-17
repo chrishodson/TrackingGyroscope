@@ -10,6 +10,8 @@
   <Import Project="../SE2TrackingGyroscope/Game2Dir.local.props" />
   <ItemGroup>
     <Compile Include="../SE2TrackingGyroscope/Designations.cs" />
+    <Compile Include="../SE2TrackingGyroscope/TargetSelection.cs" />
+    <Compile Include="../SE2TrackingGyroscope/WheelScreen.cs" />
     <Compile Include="../SE2TrackingGyroscope/Game/MountedPose.cs" />
     <Reference Include="VRage.Core;VRage.Library">
       <HintPath>$(Game2Dir)\%(Identity).dll</HintPath>

@@ -30,7 +30,9 @@ public class TrackingGyroscopePlugin : IPlugin, IDisposable
         // a bootstrapper process too, long before the engine or Avalonia exist. Never patch,
         // bind ports or touch game/Avalonia types here.
         Log.Init("TrackingGyroscope");
-        Log.Write($"Plugin loaded. Tracking Gyroscope {typeof(TrackingGyroscopePlugin).Assembly.GetName().Version?.ToString(3)}. Designation only. Tracking OFF.");
+        var version = System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(
+            typeof(TrackingGyroscopePlugin).Assembly)?.InformationalVersion;
+        Log.Write($"Plugin loaded. Tracking Gyroscope {version}. Selection only. Tracking OFF.");
         Log.Flush();
         _timer = new Timer(_ => Pump(), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(1));
     }

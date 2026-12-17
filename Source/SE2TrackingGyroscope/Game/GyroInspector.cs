@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Keen.Game2.Client.UI.TerminalScreen.ControlPanel;
 using SE2Core;
+using Keen.VRage.UI.Screens;
 
 namespace SE2TrackingGyroscope.Game;
 
@@ -18,6 +19,7 @@ internal sealed class GyroInspector
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly TextBlock label = new() { FontSize = 16, TextWrapping = TextWrapping.Wrap };
     private readonly Button toggle = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly Button select = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly StackPanel panel = new() { Spacing = 6, Margin = new Thickness(8), IsVisible = false };
     private readonly StackPanel wrapper = new();
     private ScrollViewer? scroll;
@@ -53,6 +55,13 @@ internal sealed class GyroInspector
             panel.Children.Add(row);
         }
         panel.Children.Add(toggle);
+        panel.Children.Add(select);
+        select.Click += (_, _) =>
+        {
+            Hooks.Trace($"Terminal Select Target clicked, active={active == this}, enabled={select.IsEnabled}, visible={select.IsEffectivelyVisible}");
+            if (active != this) { Hooks.Trace("Rejected: stale terminal inspector"); return; }
+            Guard(() => { OreWheel.LogFocus(); OpenTarget(false); });
+        };
         toggle.Click += (_, _) => Guard(Change);
         timer.Tick += (_, _) => Guard(Poll);
     }
@@ -84,6 +93,7 @@ internal sealed class GyroInspector
 
     private void Reset()
     {
+        OreWheel.CancelTerminal();
         Hooks.Submit(null);
         current = null;
         displayed = null;
@@ -159,6 +169,32 @@ internal sealed class GyroInspector
         Hooks.Submit(current);
     }
 
+    internal static bool OwnsTerminal(Hooks.Access access, ScreenView screen) =>
+        active is { } view && access.Terminal is { } request && view.Matches(request) &&
+        view.displayed is { Designated: true } reading && reading.Identity == access.Block &&
+        view.select.IsEffectivelyVisible && view.select.IsEnabled &&
+        ReferenceEquals(view.select.GetVisualAncestors().OfType<ScreenView>().FirstOrDefault(), screen);
+
+    internal static bool TryShortcut()
+    {
+        if (active == null) return false;
+        active.Guard(() => active.OpenTarget(true));
+        return true;
+    }
+
+    private void OpenTarget(bool hold)
+    {
+        var matches = current != null && Matches(current);
+        Hooks.Trace($"Terminal lookup: held={hold}, count={model.BlockTerminalSelection.Count}, request={current != null}, match={matches}, id={displayed?.Identity}, designated={displayed?.Designated}, ready={toggle.IsEnabled}, panel={panel.IsEffectivelyVisible}");
+        if (current == null || !matches || displayed is not { Designated: true } ||
+            !toggle.IsEnabled || !panel.IsEffectivelyVisible)
+        {
+            Hooks.Trace("Rejected: terminal requires a visible, ready, matching single designated gyro");
+            return;
+        }
+        Hooks.Begin(new(current.World, current, displayed.Identity, null, hold));
+    }
+
     public static void Receive(Hooks.Request request, Hooks.Reading? reading)
     {
         if (active is { } view) view.Guard(() => view.Apply(request, reading));
@@ -192,6 +228,9 @@ internal sealed class GyroInspector
         Canvas.SetLeft(markers[1], 60 + 60 * f.Y);
         Canvas.SetLeft(markers[2], 60 + 60 * f.Z);
         toggle.Content = reading.Designated ? "Remove designation" : "Designate as Tracking Gyroscope";
+        select.IsVisible = reading.Designated && Hooks.Available;
+        if (select.IsVisible)
+            select.Content = $"Select Target  ·  {OreWheel.NameOf(reading.Target)}";
         toggle.IsEnabled = true;
         panel.IsVisible = true;
     }

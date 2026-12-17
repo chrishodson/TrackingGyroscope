@@ -9,6 +9,7 @@ internal sealed class Designations<T> where T : class
     {
         public long Id { get; } = id;
         public bool Designated { get; set; }
+        public Guid? Target { get; set; }
     }
 
     private long next;
@@ -22,6 +23,16 @@ internal sealed class Designations<T> where T : class
         var entry = Find(block);
         if (entry == null || entry.Id != expected) return false;
         entry.Designated = value;
+        if (!value) entry.Target = null;
+        return true;
+    }
+
+    public bool Select(T block, long expected, TargetChoice? choice)
+    {
+        var entry = Find(block);
+        if (choice == null || entry == null || !entry.Designated || entry.Id != expected ||
+            (choice.Material is Guid id && !OreCatalog.Materials.Contains(id))) return false;
+        entry.Target = choice.Material;
         return true;
     }
 }

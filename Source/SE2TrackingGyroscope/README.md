@@ -1,10 +1,22 @@
-# Tracking Gyroscope 0.0.2
+# Tracking Gyroscope 0.0.3c
 
 Single-player terminal prototype. Open the grid's **Control Panel** and select one vanilla gyroscope. In the property inspector, choose **Designate as Tracking Gyroscope** or **Remove designation**. Wait for the state label before leaving the panel. Tracking stays off. There is no rotation, thrust, pilot input, detector or save integration.
 
 The temporary inspector shows the block's name, session number, minimum occupied grid cell, grid-relative mount direction, world position in metres and world forward unit vector. Three signed X/Y/Z indicators visualize that vector, with zero at the center. It samples the selected block roughly every 400 ms. No cockpit direction is used.
 
 The player must access the terminal through a block on the same grid. Group selections, other grids and non-gyro blocks are excluded. Designations exist only in the current session. A removed and rebuilt block starts undesignated.
+
+## Select an ore
+
+**Terminal.** Select one designated gyroscope and click **Select Target** beneath its designation button. Click an ore to confirm or press Escape to return to the same block without changing the selection. The button shows the current session preference.
+
+**Keyboard.** Hold **Numpad 0** in the Control Panel or cockpit. Highlight an ore and release the key. Cockpit access requires one occupied cockpit and at least one designated gyro on its grid. For multiple gyros, keep holding and click **Choose / next gyro** and then the gyro identification row until the intended number and cell appear. No recipient is assumed.
+
+The centre shows the highlighted name and current preference. Cyan marks the hover and white marks the current ore. Press Escape to cancel. Releasing the shortcut without a highlight also preserves the previous choice. Click **Tracking Off** to clear the ore while retaining designation. Undesignating clears the selection. Selecting an ore never enables steering.
+
+## Keys
+
+**Numpad 0** opens the wheel while held. To rebind, place a `keys.json` beside the deployed DLL before startup, for example `{"selectTarget":"Keyboard::O"}`. Check personal bindings first.
 
 ## Before you run it
 
@@ -13,7 +25,15 @@ Engineers 2 with the same access to your PC as any program you start, and it is 
 checked by anyone. Only run it if you trust the person who gave you this zip, and back up any
 save you care about first.
 
-## Runtime verification checklist
+## 0.0.3 wheel playtest — pending
+
+1. Check version 0.0.3, TrackingGyroscope ON (4 hooks), OreSelector ON (2 hooks), both sessions and no new plugin errors.
+2. Without a detector, verify 14 equal slices, native icons and localized names for Iron, Nickel, Cobalt, Copper, Gold, Silver, Platinum, Uranium, Titanium, Chromium, Lead, Magnesium, Silicon and Ice. Confirm hover and current markers.
+3. Try both input modes. Test Escape, empty release, explicit Off and focus loss. Confirm cancellation preserves the prior choice and cursor mode returns to normal.
+4. Designate two gyros. Check cockpit access requires choosing one. Change one preference and verify the other is unaffected. Replace a block and confirm the replacement starts empty.
+5. While seated, move the mouse around the open wheel. Check for unintended steering and verify normal controls immediately after closing. No detection results or distances should appear.
+
+## 0.0.2 regression checklist
 
 0.0.2 passed in-game validation on 2026-12-16. Monitor the existing warning `Blacklisted module detected: 0Harmony.dll (injected by Harmony)` and the `BlacklistedPlugin` tag without suppressing either.
 
