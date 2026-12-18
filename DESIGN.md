@@ -2,7 +2,7 @@
 
 ## Approved scope
 
-These requirements describe planned behaviour. See the [roadmap](TODO.md) for milestones and the [changelog](CHANGELOG.md) for completed work.
+These requirements describe planned behaviour. See the [roadmap](ROADMAP.md) for milestones and priorities, the [task list](TODO.md) for open work and the [changelog](CHANGELOG.md) for completed work.
 
 The initial single-player prototype uses a vanilla gyroscope explicitly designated by the player as a **Tracking Gyroscope**. Tracking is disabled by default. Designating a block does not arm it. The final objective is a separate buildable block alongside the original. Research registration independently of the playable prototype.
 

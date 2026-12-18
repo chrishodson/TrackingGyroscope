@@ -54,7 +54,7 @@ Develop **Tracking Gyroscope** as a single-player prototype using an explicitly 
 
 ## Working practices
 
-- Read DESIGN.md before making implementation changes.
+- Read ROADMAP.md and DESIGN.md before making implementation changes.
 - Treat confirmed design decisions as requirements.
 - Clearly distinguish confirmed requirements from proposals.
 - Ask before changing an agreed design decision.
@@ -89,9 +89,10 @@ Develop **Tracking Gyroscope** as a single-player prototype using an explicitly 
 
 ## Project continuity
 
+- Treat [ROADMAP.md](ROADMAP.md) as the authoritative development roadmap for milestone order and priorities.
 - Maintain DESIGN.md as the authoritative design document.
 - Maintain CHANGELOG.md for implemented changes.
-- Record outstanding technical issues in TODO.md.
+- Keep implementation tasks, unresolved issues and validation checks in TODO.md. When priorities change, synchronize TODO.md with ROADMAP.md and preserve open issues.
 - At the end of a development session, summarize progress,
   outstanding issues and recommended next steps.
 
@@ -116,7 +117,7 @@ Develop **Tracking Gyroscope** as a single-player prototype using an explicitly 
 
 ## Tracking safeguards
 
-- Separate target providers, alignment controller, grid coordinator, game adapters and UI. Follow the approved requirements in DESIGN.md and the milestone order in TODO.md.
+- Separate target providers, alignment controller, grid coordinator, game adapters and UI. Follow the approved requirements in DESIGN.md and the milestone order in ROADMAP.md.
 - Balance native same-grid detector subscriptions and cleanup. Reject stale or ineligible targets. Never apply automatic thrust or manipulate grid transforms.
 - Allow only one controller per grid. Yield immediately to manual rotation and validate the target after a neutral interval before resuming. Translation alone must not suspend tracking.
 - Never modify vanilla save data. Restore uncertain block bindings disarmed. On failure, stop issuing tracking commands and return control to the game.
@@ -134,7 +135,7 @@ installed game content.
 
 ## Session checklist
 
-1. Read [DESIGN.md](DESIGN.md) before implementing any change. Review [TODO.md](TODO.md), [CHANGELOG.md](CHANGELOG.md) and the local Git status for outstanding work and existing edits.
+1. Read [ROADMAP.md](ROADMAP.md) for priorities and [DESIGN.md](DESIGN.md) for approved behaviour before implementing any change. Review [TODO.md](TODO.md), [CHANGELOG.md](CHANGELOG.md) and the local Git status for outstanding work and existing edits.
 2. Consult [the feasibility report](Documentation/Feasibility.md) for API evidence and open questions. Follow its architecture. DESIGN.md governs approved behaviour where the report still describes proposals. Record approved changes in DESIGN.md before relying on them.
 3. For alignment work, use the mounted gyroscope's own local forward axis transformed into world space. The grid supplies the coordinate transform. Neither the cockpit nor the grid selects the aim axis. Check differently mounted gyros with the cockpit unchanged.
 4. Keep the initial selector focused on ore material. Obtain approval before adding target categories.

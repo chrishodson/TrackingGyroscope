@@ -1,6 +1,8 @@
 # Tracking Gyroscope tasks
 
-## Approved development roadmap
+Follow [ROADMAP.md](ROADMAP.md) for milestone order and priorities. This checklist tracks implementation, validation and unresolved issues.
+
+## Verified milestones
 
 0.0.1 through 0.0.5 passed runtime validation. Follow [DESIGN.md](DESIGN.md) and the [feasibility report](Documentation/Feasibility.md). A milestone does not grant permission to download, install, write outside the project or launch the game.
 
@@ -34,29 +36,66 @@
   - [x] Build 0.0.5a with temporary orientation, render-coordinate and HUD lifecycle diagnostics. Test all six cockpit directions and change-only logging offline.
   - [x] Confirmed all three mounts at 1920 × 1080. Up and Left were edge-clamped, Forward was centred. The rendered cues matched the calculated positions.
   - [x] Verified world unload with Copper active, five matched HUD attachments and detachments, and five matched detector subscriptions and releases. Shutdown repeated the known Harmony warning with no plugin exception.
-- [ ] **0.0.6** Implement automatic rotation using the mounted axis and native torque and inertia. Verify roll preservation and absence of thrust commands.
-- [ ] **0.0.7** Implement manual override and failure handling. Test immediate release, neutral delay, revalidation, target loss and translation-only input.
+
+## Path to v0.1.0
+
+- [ ] **0.0.6 — Next, not started.** Validate rotation commands in dry-run mode first, without applying them. Then test steering with independent engagement, immediate manual override and disengagement. Use the mounted axis and native torque and inertia. Verify roll preservation and absence of thrust commands. Selecting a target alone must leave steering disarmed.
+- [ ] **0.0.7** Refine manual takeover, braking, alignment stability and failure handling. Test immediate release, neutral delay, revalidation, target loss and translation-only input.
 - [ ] **0.0.8** Implement multi-gyroscope coordination. Verify one controller per grid, standby behaviour and conventional torque contributions.
-- [ ] **0.0.9** Implement persistent per-block preferences where feasible. Verify uncertain identities restore disarmed and vanilla saves remain untouched.
-- [ ] **0.1.0** Complete and validate the playable single-player prototype using a designated vanilla gyroscope.
+- [ ] **0.0.9** Persist per-block preferences where feasible. Restore steering disarmed. Verify uncertain identities stay disarmed and vanilla saves remain untouched.
+- [ ] **0.1.0** Complete and validate the playable single-player ore-tracking prototype using a designated vanilla gyroscope.
 
-## Future visual improvements
+## After v0.1.0
 
-The overall 0.0.5 HUD design was accepted in initial playtesting. Keep the mounted gyroscope's own forward axis as the aiming reference.
+The three P1 items share the highest priority. Their order does not set a release sequence.
+
+### P1 · Show cockpit-relative orientation in the terminal
+
+- [ ] Name the active reference cockpit and display Forward, Backward, Left, Right, Up or Down. Refresh on seat changes and flag a missing or ambiguous reference.
+- [ ] Keep grid axes and cells in diagnostics. Leave the mounted aiming axis unchanged.
+- [ ] Compare the Up, Forward and Left labels with the three test-ship reticles. Verify camera look-around leaves the labels unchanged.
+
+### P1 · Refine the selector wheel
+
+- [ ] Simplify the centre around the target, meaningful distance, tracking status and Tracking Off. Move internal identifiers, coordinates and counters to diagnostics.
+- [ ] Distinguish hover, selection and missing detections. Keep eligible ores selectable while searching. Evaluate a parent wheel alongside category navigation.
+- [ ] Select Copper by terminal click, switch to Nickel by cockpit hold-and-release, then test Escape and neutral release. Verify both interfaces retain Nickel, remain legible across UI scales and leave steering disarmed.
+
+### P1 · Expand target categories
+
+- [ ] Assess GPS coordinates, planetary gravity, the sun, velocity, asteroids, friendly grids and other player-selected objects against the [roadmap's feasibility questions](ROADMAP.md). Verify APIs and access rules before proposing an implementation order. Obtain approval for each new category.
+- [ ] Separate target providers from alignment and steering. Support positions and directions, omitting distance for directions without meaningful range.
+- [ ] Switch from ore to another category and back. Verify current target feedback, cancellation, invalid targets and loss. Clear stale guidance on changes, require deliberate steering engagement and release control on target loss.
+
+### Dedicated buildable block
+
+- [ ] Investigate registration of a distinct Tracking Gyroscope alongside the original. Verify identity, client/server definitions, build menu, recipe, placement, reload and plugin removal. Keep this separate from 0.1.0.
+- [ ] Define the icon, construction costs, power requirements and torque. Test construction and save compatibility without the plugin.
+
+### Construction and mounting
 
 - [ ] Mark the physical block's forward direction so players can identify the aiming face before flight.
 - [ ] Add temporary construction alignment guides to help orient the block during placement.
+- [ ] Add a placement indicator. Evaluate an optional block-relative direction override for difficult mounts. Keep the mounted forward axis as the approved behaviour unless a change is agreed.
+
+### HUD and diagnostics
+
+The overall 0.0.5 HUD design was accepted in initial playtesting. Keep the mounted gyroscope's own forward axis as the aiming reference.
+
 - [ ] Refine the dark translucent HUD background and cyan accents for readability across bright and dark scenes.
 - [ ] Increase the contrast of the Aligned text.
 - [ ] Reduce overlap between off-screen axis and target indicators while preserving their bearings.
-
-## Future debug mode
-
 - [ ] Hide technical diagnostics from the player by default. Provide an opt-in debug mode for raw coordinates, mounted and world vectors, internal IDs and other test-only information. Keep block identification, ore selection, status and actionable errors visible during normal play. Preserve current diagnostics until this work is scheduled.
+- [ ] Check placement alongside native instruments and include counters and detailed logging in debug mode.
+- [ ] Investigate the recurring Harmony blacklist warning at shutdown. No plugin failure was identified through v0.0.5. Continue monitoring without suppression.
 
-## Independent buildable block research
+### Ore targeting accuracy
 
-- [ ] Investigate registration of a distinct Tracking Gyroscope alongside the original. Verify identity, client/server definitions, build menu, recipe, placement, reload and plugin removal. Keep this separate from 0.1.0.
+- [ ] Compare bounding-box centres with occupied ore in irregular deposits. Measure lateral error at different ranges using only permitted native detections.
+
+### Multiplayer
+
+- [ ] Investigate server-authoritative target selection, steering and synchronization. Validate access, ownership changes, competing pilots and disconnect cleanup.
 
 ## Technical checks by milestone
 
