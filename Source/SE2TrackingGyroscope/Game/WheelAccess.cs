@@ -25,7 +25,7 @@ internal static partial class Hooks
     private static bool wasDown;
     private static volatile IPlatformWindow? platform;
     internal static IPlatformWindow? GameWindow => platform;
-    internal static void Trace(string message) => Log.Write($"[Wheel 003c] {message}");
+    internal static void Trace(string message) => Log.Write($"[Wheel 004c] {message}");
 
     private static class Binding
     {
@@ -51,7 +51,7 @@ internal static partial class Hooks
 
     private static void Keys(InputDeviceManager devices)
     {
-        if (!selector.On) return;
+        if (stopping || !selector.On) return;
         try { ReadShortcut(devices); }
         catch (Exception ex)
         {
@@ -126,7 +126,10 @@ internal static partial class Hooks
             {
                 if (work.Id != entry.Id) continue;
                 if (state.Select(entity, entry.Id, work.Choice))
-                    Log.Write($"Gyro #{entry.Id} target={entry.Target?.ToString() ?? "Off"}. Tracking OFF.");
+                {
+                    if (entry.Target == null) DropGyro(world, entry.Id);
+                    Log.Write($"Gyro #{entry.Id} target={entry.Target?.ToString() ?? "Off"}. Steering OFF.");
+                }
                 else Trace($"Rejected: selection invalid for gyro #{entry.Id}");
                 return;
             }

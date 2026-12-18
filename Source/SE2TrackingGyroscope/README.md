@@ -1,6 +1,6 @@
-# Tracking Gyroscope 0.0.3c
+# Tracking Gyroscope 0.0.4c
 
-Single-player terminal prototype. Open the grid's **Control Panel** and select one vanilla gyroscope. In the property inspector, choose **Designate as Tracking Gyroscope** or **Remove designation**. Wait for the state label before leaving the panel. Tracking stays off. There is no rotation, thrust, pilot input, detector or save integration.
+Single-player terminal prototype. Open the grid's **Control Panel** and select one vanilla gyroscope. In the property inspector, choose **Designate as Tracking Gyroscope** or **Remove designation**. Wait for the state label before leaving the panel. Tracking stays off. Ore selection requests live detection only. There is no automatic movement or save integration.
 
 The temporary inspector shows the block's name, session number, minimum occupied grid cell, grid-relative mount direction, world position in metres and world forward unit vector. Three signed X/Y/Z indicators visualize that vector, with zero at the center. It samples the selected block roughly every 400 ms. No cockpit direction is used.
 
@@ -14,6 +14,16 @@ The player must access the terminal through a block on the same grid. Group sele
 
 The centre shows the highlighted name and current preference. Cyan marks the hover and white marks the current ore. Press Escape to cancel. Releasing the shortcut without a highlight also preserves the previous choice. Click **Tracking Off** to clear the ore while retaining designation. Undesignating clears the selection. Selecting an ore never enables steering.
 
+## Live detection diagnostics
+
+Select an ore on a designated gyro with a working, accessible detector on the same grid. Selection can activate a native detector subscriber. No detector settings are changed. **Tracking Off** clears this gyro's demand. Other gyros or native consumers can keep a detector active.
+
+The inspector shows ore, status, working detector count, unique matches and estimated distance in metres when available. **No Detector** means none accessible on that grid. **Detector Offline** means none operational. **Searching** includes ores excluded by detector filters. **Target Lost** indicates a previously valid deposit is no longer eligible. **Partial coverage** means the plugin could not confirm all detections already in range.
+
+Check the plugin log for the material GUID, estimated centre and normalized world direction on target changes and approximately every five seconds while acquired. The wheel remains a selector. Build 0.0.4c passed runtime validation for milestone v0.0.4 on SE2 4.1.1.97. Confirm LiveOreDetection is ON before testing. Zero new hooks for this feature is expected. It uses the existing session update and native removal callbacks. An unavailable InitialOreSnapshot means coverage may be partial.
+
+Look for `[Access 004c]` after selecting an ore. The first reason identifies the blocking check. Flags report confirmed prerequisites and may stay false when an earlier step prevents evaluation. Only **Access granted** permits detection. **Access denied** includes native AdvancedUse returning false, a failed exact owner check or an unrelated grid. Check the reason. For recognized vanilla server blocks without block permissions, expect both gridOwner and blockOwner to be true and AdvancedUse to be unevaluated. **Identity unavailable**, **Entity unavailable**, **Permission information unavailable** and **API evaluation failure** each stop access without interpreting missing information as a native denial. Reports repeat only on changes. A blocked gyroscope prevents detector discovery.
+
 ## Keys
 
 **Numpad 0** opens the wheel while held. To rebind, place a `keys.json` beside the deployed DLL before startup, for example `{"selectTarget":"Keyboard::O"}`. Check personal bindings first.
@@ -25,7 +35,7 @@ Engineers 2 with the same access to your PC as any program you start, and it is 
 checked by anyone. Only run it if you trust the person who gave you this zip, and back up any
 save you care about first.
 
-## 0.0.3 wheel playtest — pending
+## 0.0.3 wheel regression checklist
 
 1. Check version 0.0.3, TrackingGyroscope ON (4 hooks), OreSelector ON (2 hooks), both sessions and no new plugin errors.
 2. Without a detector, verify 14 equal slices, native icons and localized names for Iron, Nickel, Cobalt, Copper, Gold, Silver, Platinum, Uranium, Titanium, Chromium, Lead, Magnesium, Silicon and Ice. Confirm hover and current markers.

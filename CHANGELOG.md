@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+## 0.0.4 — 2026-12-18
+
+- Validated live ore detection on retail Steam SE2 4.1.1.97. The v0.0.4 tag preserves the tested 0.0.4c build settings and diagnostics. Steering and thrust remain disabled.
+- All four features loaded. Native ownership checks passed separately for the gyro and one operational same-grid detector. The first complete snapshot was empty. Live signals acquired Copper after 238 ms. Switching to Nickel and back worked. One match per ore, estimated distances 96.57 m and 90.78 m respectively. Both unit directions and distances agreed with the logged positions.
+- Tracking Off released the plugin subscription while native markers remained visible. Power loss cleared the target. Power restoration and detector replacement each allowed reacquisition. Removing Gyro #1 released the subscription. Gyro #3 appeared in the same cell with tracking off and acquired Copper after designation and selection.
+- Unloading with Copper active released the last subscription at 10:56:06.250. Session cleanup completed at 10:56:06.292. Six subscriptions and six releases, no subsequent detector callbacks logged and no plugin exceptions. The renderer logged unrelated ControlSeat material errors.
+- At 10:56:58, DiagnosticReporter.ReportIfNeeded during VRageCore.Dispose surfaced the startup warning as FirstLogMessageException. SE2 tagged it LogWarning and started its crash report sender. The message was "Warning: line 264: Blacklisted module detected: 0Harmony.dll (injected by Harmony)". No plugin frame appeared in that stack. Continue monitoring without suppression.
+
+### 0.0.4c — native ownership checks
+
+- Check the gyro and each same-grid detector independently. Use native IsOwner on the grid and block for verified retail compositions without block permissions. Preserve mandatory AdvancedUse where supported. No vanilla settings changed.
+- Clean Debug build and 121 offline checks passed, including ownership transfer and the five installed server prefab mappings. All four features compatible on 4.1.1.97. Runtime validation passed.
+
+### 0.0.4b — access diagnostics
+
+- Added change-only access reports for player and session mapping, simulation authority, controlled grid, entity state, grid ownership, permission components and native AdvancedUse. Require a matching server client-to-identity round trip. Keep account identifiers out of diagnostics.
+- Verified the installed vanilla gyro and detector definitions omit BlockPermissionsComponent. Missing permission information blocks automation even for an owner. Copper confirmed the missing component on Gyro #1 at runtime. AdvancedUse was never evaluated and detector discovery was not reached.
+- Debug build clean, 106 offline checks passed, all four features compatible with SE2 4.1.1.97.
+
+### 0.0.4a — detector lifetime correction
+
+- Removed the Session.Dispose prefix. Use the existing server Session.Update hook, SE2Core attachment changes, native OnBeforeEntityRemovedFromScene for each detector and the session-components entity, and the plugin's IDisposable shutdown path. Track which gyros require each detector. Closing a lease or session twice is harmless. Optional snapshot failures retain the live signal path with partial coverage.
+- Clean Debug build, 90 offline checks including 32 repeated world transitions, four features compatible in Keen's rebuild, 90 types and 135 members unchanged on 4.1.1.97. Offline Harmony generation succeeded for the retained Session.Update postfix and SE2Core finalizer.
+- All four features initialized in game. Copper and Nickel selection each returned "Gyro #1 access unavailable" before detector discovery. Neither selection established live detection.
+
+### Initial 0.0.4 build — live ore detection
+
+- Connected both selectors to session-only detection for designated gyros. Tracking Off removes the request. Automatic steering and thrust remain absent.
+- Added shared server detector subscriptions, transition queues, a guarded in-range snapshot and partial coverage reporting. Revalidate permissions, exact grid membership, working state, material filters and bounds range. Dispose leases on removal, unload or loss of demand.
+- Resolve unique deposit IDs from the mounted gyro, with a configurable switching margin. The inspector shows status, operational count, match count and distance. Logs include the estimated world centre and unit direction.
+- Debug build clean. All 84 offline checks passed. Keen's checker validated four features and the compatibility rebuild against retail 4.1.1.97, with 90 types and 133 members checked and zero changed. Runtime activation subsequently failed. LiveOreDetection logged "InvalidOperationException: Incorrect code generation for exception block." InitialOreSnapshot was disabled only by dependency. No detector subscriptions occurred.
+- SE2Core retained only the exception type and message. An isolated offline generation test with Harmony 2.3.6 and the deployed prefix reproduced the failure before guard installation. Session.Dispose contains a filtered catch nested inside a try/finally. Harmony's filter branch emits the filter start without a corresponding catch-handler marker. The reproduced stack runs from MethodPatcher.CreateReplacement through MonoMod's dynamic method emitter to RuntimeILGenerator.EndExceptionBlock. No game exception handlers were altered.
+
 ## 0.0.3 — 2026-12-16
 
 - Passed manual validation on Steam SE2 4.1.1.97 with the 0.0.3c build. The v0.0.3 tag retains that tested version string and diagnostics. The refined layout was accepted for development. Player-facing debug mode remains future work.

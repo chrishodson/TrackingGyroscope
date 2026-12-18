@@ -33,7 +33,7 @@ internal static partial class Hooks
     internal sealed record Request(Session World, EntityId Accessor, EntityId Block,
         bool? Desired, long? ExpectedIdentity);
     internal sealed record Reading(long Identity, bool Designated, string Cell,
-        Vector3D Position, Vector3 Forward, Vector3 Mount, Guid? Target);
+        Vector3D Position, Vector3 Forward, Vector3 Mount, Guid? Target, string Status);
 
     public static void Declare()
     {
@@ -52,15 +52,40 @@ internal static partial class Hooks
             f.Postfix(typeof(CockpitInputHandlerComponent), "Activate", typeof(Hooks), nameof(Seated));
             f.Postfix(typeof(CockpitInputHandlerComponent), "Deactivate", typeof(Hooks), nameof(Unseated));
         }, main);
+        DeclareDetection();
     }
 
     private static bool TerminalClose(TerminalScreenViewModel __instance) =>
         !OreWheel.ConsumeTerminalClose(__instance);
 
+    private static volatile bool stopping;
+    internal static void Shutdown()
+    {
+        stopping = true;
+        var previous = server;
+        server = null;
+        pilotIdentity = null;
+        Submit(null);
+        wheelQueue.Clear();
+        if (input != null) input.OnBeforeProcessInput -= Keys;
+        input = null;
+        cockpit = null;
+        ui = null;
+        platform = null;
+        DetachDetection(previous);
+    }
+
     private static string? lastWait;
     public static void Tick()
     {
+        if (stopping) return;
         var nextServer = main.On && Sessions.Client != null ? Sessions.Server : null;
+        if (server != nextServer)
+        {
+            DetachDetection(server);
+            pilotIdentity = null;
+            Submit(null);
+        }
         if (server != nextServer || (!selector.On && input != null))
         {
             if (!wheelQueue.IsEmpty) Trace($"Dropping {wheelQueue.Count} pending requests: session or feature changed");
@@ -100,7 +125,7 @@ internal static partial class Hooks
             }
         });
     }
-    internal static Session? Server => main.On ? server : null;
+    internal static Session? Server => !stopping && main.On ? server : null;
     internal static void Submit(Request? request) => Interlocked.Exchange(ref pending, request);
     private static void Enter(ControlPanelViewModel __instance) =>
         main.Run(() => GyroInspector.Open(__instance));
@@ -109,8 +134,14 @@ internal static partial class Hooks
 
     private static void AfterUpdate(Session __instance)
     {
+        if (stopping || __instance.IsUnloading)
+        {
+            EndDetection(__instance);
+            return;
+        }
         if (!wheelQueue.IsEmpty && ReferenceEquals(__instance, Server))
             selector.Run(() => ProcessWheel(__instance));
+        UpdateDetection(__instance);
         var request = Volatile.Read(ref pending);
         if (request == null || !ReferenceEquals(request.World, __instance) ||
             !ReferenceEquals(Interlocked.CompareExchange(ref pending, null, request), request))
@@ -138,12 +169,22 @@ internal static partial class Hooks
         var entry = state.Find(entity);
         if (entry == null)
         {
-            request.World.OnBeforeEntityRemovedFromScene.Add(entity, state.Remove);
+            var world = request.World;
+            world.OnBeforeEntityRemovedFromScene.Add(entity, removed =>
+            {
+                var old = state.Find(removed);
+                state.Remove(removed);
+                if (old != null) DropGyro(world, old.Id);
+            });
             entry = state.Observe(entity);
             Log.Write($"Gyro #{entry.Id} cell {cell}, position {pose.Position}, mounted {pose.Mount}, world forward {pose.Forward}");
         }
         if (request.Desired is bool desired && state.Set(entity, request.ExpectedIdentity, desired))
+        {
+            if (!desired) DropGyro(request.World, entry.Id);
+            Trace($"Designation gyro #{entry.Id}: secure block and accessor resolved, sameGrid=True, AdvancedUse not evaluated by designation");
             Log.Write($"Gyro #{entry.Id} designation={desired}, world forward {pose.Forward}. Tracking OFF.");
-        return new(entry.Id, entry.Designated, $"{cell.X}, {cell.Y}, {cell.Z}", pose.Position, pose.Forward, pose.Mount, entry.Target);
+        }
+        return new(entry.Id, entry.Designated, $"{cell.X}, {cell.Y}, {cell.Z}", pose.Position, pose.Forward, pose.Mount, entry.Target, !live.On && entry.Target != null ? "Detection unavailable" : entry.Status);
     }
 }

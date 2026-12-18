@@ -16,6 +16,223 @@ AssemblyLoadContext.Default.Resolving += (context, name) =>
 CheckPoses();
 CheckFocus();
 CheckLayout();
+CheckDetection();
+CheckSessionCleanup();
+CheckAccess();
+
+static void CheckAccess()
+{
+    var ok = new AccessFacts
+    {
+        ClientAttached = true, ServerAttached = true, SessionMapped = true, ServerUpdate = true,
+        SceneThread = true, SinglePlayerIds = true, PlayerComponent = true, Controller = true,
+        IdentityValid = true, IdentityService = true, Registered = true, LocalMatch = true,
+        ClientBound = true, ClientRoundTrip = true, EntityInScene = true, ExpectedComponent = true,
+        CubeBlock = true, Grid = true, BlockPermissions = true, GridOwnership = true,
+        OwnerValid = true, PermissionService = true, UseConfiguration = true, Relationship = "owner",
+        SameGrid = true, Vanilla = true, GridOwner = true, BlockOwner = true
+    };
+    int calls = 0;
+    bool Grant() { calls++; return true; }
+    var missing = ok with { BlockPermissions = false };
+    Check(missing.Evaluate(Grant) == new AccessResult("Access granted", "IsOwner grid and block")
+        && missing.AdvancedUse == null && missing.Describe().Contains("BlockPermissionsComponent=False"),
+        "Vanilla owner passes without invoking an inapplicable AdvancedUse");
+    Check((missing with { Vanilla = false }).Evaluate(Grant).Status == "Permission information unavailable",
+        "Unknown composition never inherits vanilla permissions");
+    Check((missing with { BlockOwner = null }).Evaluate(Grant).Status == "Permission information unavailable",
+        "Missing ownership evidence stays distinct from denial");
+    Check(!(missing with { GridOwner = false, Relationship = "friendly" }).Evaluate(Grant).Granted &&
+        !(missing with { BlockOwner = false }).Evaluate(Grant).Granted, "Both native ownership checks required");
+    Check(!(missing with { IdentityValid = false }).Evaluate(Grant).Granted &&
+        !(missing with { Registered = false }).Evaluate(Grant).Granted, "No owner path for unresolved identity");
+    Check(!(missing with { EntityInScene = false }).Evaluate(Grant).Granted &&
+        !(missing with { ExpectedComponent = false }).Evaluate(Grant).Granted, "No removed or wrong-type owner access");
+    Check(!(missing with { SameGrid = false }).Evaluate(Grant).Granted &&
+        !(ok with { SameGrid = false }).Evaluate(Grant).Granted, "Unrelated grid blocked on both paths");
+    Check(!(missing with { GridOwnership = false }).Evaluate(Grant).Granted &&
+        !(missing with { ServerUpdate = false }).Evaluate(Grant).Granted, "Require ownership and server authority");
+    Check((missing with { BlockPermissions = true }).Evaluate(() => false).Status == "Access denied",
+        "Explicit denial cannot fall back to owner policy");
+    int opened = 0, closed = 0;
+    using var leases = new Subscriptions<string, TestLease>();
+    void Poll(AccessFacts sample) => leases.ReconcileOwners(sample.Evaluate(Grant).Granted ?
+        [(1L, "detector")] : [], _ => { opened++; return new TestLease(() => closed++); });
+    Poll(missing);
+    var transferred = missing with { GridOwner = false, BlockOwner = false };
+    Poll(transferred);
+    Poll(transferred);
+    Check(opened == 1 && closed == 1 && !leases.Active.Any(), "Ownership transfer releases once");
+    Poll(missing);
+    leases.Clear();
+    Check(opened == 2 && closed == 2, "Restored ownership creates a fresh lease");
+    Check((ok with { EntityInScene = false }).Evaluate(Grant).Status == "Entity unavailable", "Removed gyro");
+    Check((ok with { SessionMapped = false }).Evaluate(Grant).Status == "Identity unavailable", "Stale session");
+    Check((ok with { PlayerComponent = false }).Evaluate(Grant).Status == "Identity unavailable", "Missing client player");
+    Check((ok with { ClientBound = false }).Evaluate(Grant).Status == "Identity unavailable", "Missing client binding");
+    Check((ok with { ClientRoundTrip = false }).Evaluate(Grant).Status == "Identity unavailable", "Mismatched mapping");
+    Check((ok with { LocalMatch = false }).Evaluate(Grant).Status == "Identity unavailable", "Server identity mismatch");
+    Check(!(ok with { ServerUpdate = false }).Evaluate(Grant).Granted &&
+        !(ok with { SinglePlayerIds = false }).Evaluate(Grant).Granted, "Require server and single-player mapping");
+    Check(!(ok with { GridOwnership = false }).Evaluate(Grant).Granted &&
+        !(ok with { OwnerValid = false }).Evaluate(Grant).Granted, "No inferred owner");
+    Check(!(ok with { PermissionService = false }).Evaluate(Grant).Granted &&
+        !(ok with { UseConfiguration = false }).Evaluate(Grant).Granted, "No permission defaults");
+    Check((ok with { Error = "controller" }).Evaluate(Grant).Status == "API evaluation failure" && calls == 0,
+        "Unavailable data fails closed before native invocation");
+    var failed = ok.Evaluate(() => throw new InvalidOperationException("sensitive value"));
+    Check(failed.Status == "API evaluation failure" && !failed.Reason.Contains("sensitive value") &&
+        ok.AdvancedUse == null, "Native exception kept distinct from denial without logging payload");
+    Check(ok.Evaluate(() => false).Status == "Access denied" && ok.AdvancedUse == false, "Explicit native denial");
+    Check(ok.Evaluate(Grant).Granted && ok.AdvancedUse == true && calls == 1, "Permissioned block requires positive native evaluation");
+}
+
+static void CheckSessionCleanup()
+{
+    int acquired = 0, released = 0;
+    TestLease Acquire(int key) { acquired++; return new(() => released++); }
+    using var first = new Subscriptions<int, TestLease>();
+    first.ReconcileOwners([(1, 10), (2, 10), (1, 20)], Acquire);
+    first.DropOwner(1);
+    first.DropOwner(1);
+    Check(first.Active.Count() == 1 && released == 1, "Removed gyro releases only unshared detectors");
+    first.DropOwner(2);
+    Check(!first.Active.Any() && released == 2, "Off on final gyro releases shared detector");
+    first.ReconcileOwners([(2, 10)], Acquire);
+    first.Remove(10);
+    first.DropOwner(2);
+    first.Dispose();
+    first.ReconcileOwners([(2, 10)], Acquire);
+    Check(acquired == 3 && released == 3, "Detector removal before gyro and unload, no reactivation");
+
+    // Reuse the same numeric IDs in new worlds. Old callbacks must remain scoped
+    // to the closed table even if fired after the new world has attached.
+    Action? delayed = null;
+    for (int i = 0; i < 32; i++)
+    {
+        using var world = new Subscriptions<int, TestLease>();
+        world.ReconcileOwners([(1, 10), (1, 10), (2, 20)], Acquire);
+        delayed?.Invoke();
+        if (world.Active.Count() != 2) throw new Exception("Stale world callback");
+        if (i % 2 == 0) world.Remove(10);
+        else world.DropOwner(2);
+        world.Dispose();
+        delayed = () => { world.Remove(10); world.DropOwner(2); world.Dispose(); };
+    }
+    delayed?.Invoke();
+    Check(acquired == 67 && acquired == released, "Repeated world transitions balance all subscriptions");
+
+    using var closing = new Subscriptions<int, TestLease>();
+    closing.ReconcileOwners([(1, 10), (1, 20)], key =>
+    {
+        closing.Dispose();
+        return Acquire(key);
+    });
+    Check(!closing.Active.Any() && acquired == released, "Shutdown during acquisition releases returning lease");
+    using var fault = new Subscriptions<int, TestLease>();
+    int attempts = 0;
+    fault.ReconcileOwners([(1, 10), (1, 20)], key => new TestLease(() =>
+    {
+        attempts++;
+        if (key == 10) throw new InvalidOperationException("simulated cleanup fault");
+    }));
+    try { fault.Dispose(); }
+    catch (AggregateException e) when (e.InnerExceptions.Count == 1) { }
+    fault.Dispose();
+    Check(attempts == 2 && !fault.Active.Any(), "Release continues after one cleanup fault without duplicate disposal");
+}
+
+static void CheckDetection()
+{
+    Guid iron = OreCatalog.Materials[0], nickel = OreCatalog.Materials[1];
+    static Vector3D X(double x) => new(x, 0, 0);
+    var origin = new Vector3D(10000000, 25, -12);
+    var detector = new OreProvider<int>(iron);
+    var box = new Deposit<int>(1, iron, origin + new Vector3D(2, 3, -1), origin + new Vector3D(4, 5, 1));
+    detector.Observe(box, origin, 4);
+    detector.Observe(box, origin + X(1), 20);
+    detector.Observe(box with { Id = 2, Material = nickel }, origin, 20);
+    var resolver = new TargetResolver<int>();
+    var result = resolver.Resolve(origin, detector);
+    Check(result.Matches == 1, "Merge native IDs across detectors and reject other ore");
+    Check(result.Target?.Position == origin + new Vector3D(3, 4, 0) && result.Target.Metres == 5,
+        "World bounds centre and distance from mounted gyro");
+    Check((result.Target!.Direction - new Vector3D(0.6, 0.8, 0)).Length() < 1e-8, "Unit direction");
+    var edge = new OreProvider<int>(iron);
+    edge.Observe(box, origin, 4);
+    Check(edge.Candidates().Count() == 1, "Range intersects bounds despite centre beyond range");
+    edge.Observe(new(2, iron, X(100), X(102)), X(0), 100);
+    edge.Observe(new(3, iron, X(3), X(1)), X(0), 100);
+    Check(edge.Candidates().Count() == 1, "Strict native range limit and invalid bounds");
+    OreProvider<int> Frame(params (int Id, double Metres)[] points)
+    {
+        var p = new OreProvider<int>(iron);
+        foreach (var (id, x) in points) p.Observe(new(id, iron, X(x), X(x)), X(0), 1000);
+        return p;
+    }
+    var track = new TargetResolver<int>();
+    Check(track.Resolve(X(0), Frame((2, 105), (1, 100))).Target?.Id == 1, "Nearest first");
+    Check(track.Resolve(X(0), Frame((1, 100), (2, 96))).Target?.Id == 1, "Keep lock within five percent");
+    Check(track.Resolve(X(0), Frame((1, 100), (2, 94))).Target?.Id == 2, "Switch beyond relative margin");
+    Check(track.Resolve(X(0), Frame((2, 10), (1, 9))).Target?.Id == 2, "Keep lock inside absolute margin");
+    Check(track.Resolve(X(0), Frame((1, 80))).Target?.Id == 1, "Replace lost lock without hysteresis");
+    Check(track.Resolve(X(0), Frame()).Lost && !track.Resolve(X(0), Frame()).Lost, "Report loss on transition");
+    Check(track.Resolve(X(0), Frame((1, 0))).Target == null, "No undefined direction at centre");
+    var immediate = new TargetResolver<int>(0, 0);
+    immediate.Resolve(X(0), Frame((1, 10)));
+    Check(immediate.Resolve(X(0), Frame((1, 10), (2, 9))).Target?.Id == 2, "Configurable switch thresholds");
+
+    var a = new DetectionFeed<int, Deposit<int>>();
+    var b = new DetectionFeed<int, Deposit<int>>();
+    a.Known.Add(1, box);
+    b.Added(1, box);
+    b.Drain();
+    for (int i = 0; i < 100; ++i) a.Drain();
+    Check(a.Known[1] == box, "Stationary late snapshot survives silent updates");
+    a.Removed(1);
+    a.Drain();
+    Check(a.Known.Count == 0 && b.Known.ContainsKey(1), "Second detector retains shared observation");
+    b.Removed(1);
+    b.Added(1, box);
+    b.Removed(1);
+    b.Drain();
+    Check(b.Known.Count == 0, "Ordered re-entry and last report removed");
+
+    var registry = new Designations<object>();
+    var gyro = new object();
+    long id = registry.Observe(gyro).Id;
+    registry.Set(gyro, id, true);
+    Check(!registry.Requested.Any(), "Designation alone does not request scanning");
+    registry.Select(gyro, id, TargetChoice.Highlight(0));
+    long revision = registry.Revision;
+    registry.Select(gyro, id, TargetChoice.Highlight(1));
+    Check(registry.Revision != revision && registry.Requested.Single().Value.Target == nickel,
+        "Changed ore wakes detector reconciliation");
+    registry.Select(gyro, id, TargetChoice.Off);
+    Check(!registry.Requested.Any(), "Tracking Off drops the request");
+    registry.Select(gyro, id, TargetChoice.Highlight(0));
+    registry.Remove(gyro);
+    Check(!registry.Requested.Any(), "Gyro removal drops the request");
+
+    int subscribed = 0, released = 0;
+    TestLease Open(int key) { subscribed++; return new TestLease(() => released++); }
+    using var leases = new Subscriptions<int, TestLease>();
+    leases.Reconcile([1, 1, 2], Open);
+    leases.Reconcile([2, 1], Open);
+    Check(subscribed == 2 && released == 0, "One subscription per detector across requests");
+    leases.Reconcile([2], Open);
+    leases.Reconcile([1, 2], Open);
+    Check(subscribed == 3 && released == 1, "Power loss and restoration");
+    leases.Remove(2);
+    leases.Remove(2);
+    Check(released == 2, "Detector removal releases once");
+    leases.Reconcile([], Open);
+    Check(released == subscribed, "Last request off releases all");
+    leases.Reconcile([3, 4], Open);
+    leases.Dispose();
+    leases.Dispose();
+    Check(released == subscribed, "Unload cleanup is idempotent");
+}
 
 static void CheckLayout()
 {
@@ -92,6 +309,27 @@ static void CheckSelector(string content)
         Directory.EnumerateFiles(Path.Combine(content, folder), "*.def", SearchOption.AllDirectories)
             .Select(Definition);
 
+    // Installed composition deltas are evidence about the template, not runtime authorization.
+    string Composition(string stem) => File.ReadAllText(Path.Combine(content, stem + "_ServerComposition.def"));
+    const string blockPermission = "BlockPermissionsComponent";
+    Check(Composition("Templates/Blocks/Breakable/Cockpit").Contains(blockPermission),
+        "Control sample declares block permissions");
+    Check(new[] { "Templates/BasePrefab", "Templates/BasePowerableBlockBreakable",
+        "Templates/Blocks/Breakable/Gyroscopes", "Templates/Blocks/Breakable/OreDetector",
+        "Blocks/Gyroscopes/Gyroscopes/50/Gyroscope50", "Blocks/Gyroscopes/Gyroscopes/250/Gyroscope250",
+        "Blocks/Gyroscopes/Gyroscopes/750/Gyroscope750", "Blocks/RSS_Scanner/100/OreDetector100",
+        "Blocks/RSS_Scanner/500/OreDetector500" }.All(stem => !Composition(stem).Contains(blockPermission)),
+        "Retail gyro and detector compositions omit block permissions");
+    foreach (var stem in new[] { "Blocks/Gyroscopes/Gyroscopes/50/Gyroscope50",
+        "Blocks/Gyroscopes/Gyroscopes/250/Gyroscope250", "Blocks/Gyroscopes/Gyroscopes/750/Gyroscope750",
+        "Blocks/RSS_Scanner/100/OreDetector100", "Blocks/RSS_Scanner/500/OreDetector500" })
+    {
+        var gyro = stem.Contains("Gyroscope");
+        var id = Definition(Path.Combine(content, stem + "_ServerComposition.def")).GetProperty("Guid").GetGuid();
+        var prefab = Definition(Path.Combine(content, stem + "_Server.def")).GetProperty("_entity").GetProperty("Definition").GetGuid();
+        Check(id == prefab && AccessFacts.KnownVanilla(id, gyro) && !AccessFacts.KnownVanilla(id, !gyro),
+            $"Server composition matches only its own operation: {Path.GetFileName(stem)}");
+    }
     var supported = Definition(Path.Combine(content, "Templates/Blocks/BaseDefinitions/OreDetectorComponentDefinition.def"))
         .GetProperty("DetectableOreMaterials").EnumerateArray().Select(v => v.GetProperty("Value").GetGuid()).ToHashSet();
     Check(supported.Count == 14 && supported.SetEquals(OreCatalog.Materials), "All native detector material IDs");
@@ -168,4 +406,9 @@ static void Check(bool condition, string label)
 {
     if (!condition) throw new InvalidOperationException(label);
     Console.WriteLine($"PASS  {label}");
+}
+
+internal sealed class TestLease(Action release) : IDisposable
+{
+    public void Dispose() => release();
 }

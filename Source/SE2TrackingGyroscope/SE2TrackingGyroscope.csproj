@@ -3,8 +3,8 @@
   <PropertyGroup>
     <!-- The game runs on .NET 9. A newer SDK (10.x) builds this fine. -->
     <TargetFramework>net9.0</TargetFramework>
-    <Version>0.0.3-c</Version>
-    <InformationalVersion>0.0.3c</InformationalVersion>
+    <Version>0.0.4-c</Version>
+    <InformationalVersion>0.0.4c</InformationalVersion>
     <AssemblyTitle>Tracking Gyroscope</AssemblyTitle>
     <Product>Tracking Gyroscope</Product>
     <!-- This Git repository uses SHA-256 IDs unsupported by the current Source Link targets. -->

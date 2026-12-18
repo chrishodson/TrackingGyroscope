@@ -2,7 +2,7 @@
 
 ## Approved development roadmap
 
-0.0.1 through 0.0.3 passed runtime validation. Follow [DESIGN.md](DESIGN.md) and the [feasibility report](Documentation/Feasibility.md). A milestone does not grant permission to download, install, write outside the project or launch the game.
+0.0.1 through 0.0.4 passed runtime validation. Follow [DESIGN.md](DESIGN.md) and the [feasibility report](Documentation/Feasibility.md). A milestone does not grant permission to download, install, write outside the project or launch the game.
 
 - [x] **0.0.1** Compile and load an empty plugin. Verify loading in the log.
   - [x] Scaffold, compile, deploy locally and pass Keen's offline compatibility checks against 4.1.1.97.
@@ -19,7 +19,15 @@
   - [x] Build 0.0.3c terminal overlay and refined layout. Verify viewport calculations and compatibility offline.
   - [x] Manual playtest passed on 0.0.3c. Both selectors worked and the refined visual design was accepted for development. Logs confirmed terminal and cockpit choices, Escape cancellation, focus restoration and centered layout at 1920 × 1080.
   - [x] Reviewed shutdown. The known Harmony warning recurred through SE2's diagnostic reporter. No plugin exception was logged.
-- [ ] **0.0.4** Integrate live same-grid ore detector data. Verify balanced subscriptions, power, range, filters, nearest eligible selection and switching stability.
+- [x] **0.0.4** Integrate live same-grid ore detector data. Validated on 0.0.4c with retail SE2 4.1.1.97.
+  - [x] Implement native leases, initial in-range snapshot with degraded mode, status feedback, duplicate handling and target resolution. Compile and run offline checks.
+  - [x] Reproduce the 0.0.4 Harmony generation failure offline. Replace the Dispose prefix with native removal callbacks and SE2Core session changes. Test shared demand, repeated teardown and late callbacks offline.
+  - [x] Confirm 0.0.4a loads with LiveOreDetection and InitialOreSnapshot enabled.
+  - [x] Confirm 0.0.4b Copper selection stopped at the missing gyro BlockPermissionsComponent before any detector check.
+  - [x] Verified gyro and detector ownership, Copper and Nickel acquisition, switching, distances and normalized directions.
+  - [x] Verified Tracking Off with native markers still visible, power cycling, detector and gyro replacement, and world unload with an active target.
+  - [x] Six subscriptions and six releases. No plugin exceptions or stale activity logged after cleanup. Reviewed the known Harmony warning at shutdown.
+  - [x] Offline checks covered access failures, target selection, duplicate detections, hysteresis and repeated session transitions.
 - [ ] **0.0.5** Display tracking status, target, distance and direction.
 - [ ] **0.0.6** Implement automatic rotation using the mounted axis and native torque and inertia. Verify roll preservation and absence of thrust commands.
 - [ ] **0.0.7** Implement manual override and failure handling. Test immediate release, neutral delay, revalidation, target loss and translation-only input.
@@ -40,7 +48,7 @@
 - [ ] For future selector regressions, retest multiple recipients, explicit Off, input isolation, cursor restoration and scaling across display settings.
 
 - [x] Checked the targeting packs and Harmony. Restored six approved packages into the project-local cache.
-- [ ] For 0.0.4, check late subscriptions, overlapping detector results and cleanup on grid changes. Tune the switching margin.
+- [ ] For future detection regressions, test a populated initial snapshot, partial coverage, overlapping detectors, range and filter changes, grid separation, non-owner access and world reload in one process.
 - [ ] For 0.0.6–0.0.7, trace both native rotation modes, sleeping grids and pilot input timing. Test the mounting checks in DESIGN.md, opposite targets, near-zero displacement, braking and neutral interval.
 - [ ] For 0.0.8, determine how to select the active block and handle removal, splits and merges without conflicting commands.
 - [ ] For 0.0.9, verify block identity after reload, replacement and copying. Determine which preferences can safely be restored.

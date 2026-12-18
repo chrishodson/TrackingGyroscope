@@ -32,7 +32,7 @@ public class TrackingGyroscopePlugin : IPlugin, IDisposable
         Log.Init("TrackingGyroscope");
         var version = System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(
             typeof(TrackingGyroscopePlugin).Assembly)?.InformationalVersion;
-        Log.Write($"Plugin loaded. Tracking Gyroscope {version}. Selection only. Tracking OFF.");
+        Log.Write($"Plugin loaded. Tracking Gyroscope {version}. Live ore detection. Steering OFF.");
         Log.Flush();
         _timer = new Timer(_ => Pump(), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(1));
     }
@@ -89,6 +89,11 @@ public class TrackingGyroscopePlugin : IPlugin, IDisposable
     {
         _disposed = true;
         _timer.Dispose();
+        if (_installed)
+        {
+            try { global::SE2TrackingGyroscope.Game.Hooks.Shutdown(); }
+            catch (Exception ex) { Log.Write($"Plugin shutdown cleanup failed: {ex}"); }
+        }
         Log.Close();
     }
 }

@@ -220,7 +220,9 @@ internal sealed class GyroInspector
         string axis = Math.Abs(m.X) > .5 ? (m.X > 0 ? "+X" : "-X") :
             Math.Abs(m.Y) > .5 ? (m.Y > 0 ? "+Y" : "-Y") : (m.Z > 0 ? "+Z" : "-Z");
         label.Text = $"#{reading.Identity}  {Selected()?.DisplayName}  ·  cell {reading.Cell}\n" +
-            $"{(reading.Designated ? "Designated" : "Vanilla")}   |   Tracking OFF\n" +
+            $"{(reading.Designated ? "Designated" : "Vanilla")}   |   Steering OFF\n" +
+            (reading.Designated ? (reading.Target == null ? "Tracking Off\n" :
+                $"{OreWheel.NameOf(reading.Target)} · {reading.Status}\n") : "") +
             $"Mount → grid {axis}\n" +
             $"World m   {p.X:F2}, {p.Y:F2}, {p.Z:F2}\n" +
             $"Forward   {f.X:F3}, {f.Y:F3}, {f.Z:F3}";
