@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+## 0.0.5 — 2026-12-18
+
+- Passed manual target feedback validation on retail Steam SE2 4.1.1.97. Tag v0.0.5 retains the tested 0.0.5a version and diagnostics. Flight remains manual.
+- Verified three cockpit-relative mounts against Copper at 1920 × 1080. Gyro #1 pointed Up with the reticle clamped at (960, 48.6). Gyro #2 pointed Forward at (960, 540) and showed Aligned below 0.5°. Gyro #3 pointed Left at (48.6, 540). The calculated screen positions agreed with the rendered cue logs to the logged precision.
+- All five HUD attachments had matching detachments with the parent cleared. The final detachment occurred at 13:03:15.172. Gyro #3 still had Copper acquired before world unload. The fifth and final detector release occurred at 13:03:19.739, followed by session cleanup at 13:03:19.778. No stale activity or plugin exceptions appeared after cleanup.
+- At 13:05:31, after exiting the application loop, DiagnosticReporter.ReportIfNeeded surfaced the existing startup warning as FirstLogMessageException during VRageCore.Dispose. SE2 tagged it LogWarning and started the crash report sender. The message was "Warning: line 276: Blacklisted module detected: 0Harmony.dll (injected by Harmony)". The stack contained no plugin code. Continue monitoring without suppression.
+
+### 0.0.5a — temporary cockpit diagnostics
+
+- The 0.0.5 playtest confirmed Copper feedback, an error change from 89.45° to 0.36°, the aligned indicator and independent HUD hiding. The original logs lacked synchronized cockpit axes, rendered reticle positions and detachment confirmation.
+- Record the occupied cockpit and gyro axes using the same grid transform, classify the mount by dot products and log the actual cyan cue at render time. Include logical coordinates, viewport pixels when available, clamping, viewport size and HUD attachment changes. No change to aiming, HUD appearance or flight.
+- Both Debug builds passed without warnings or errors. All 167 checks and five features passed offline for 4.1.1.97.
+
+### 0.0.5 — target feedback (offline validation)
+
+- Added a native cockpit HUD overlay, projected cyan mounted axis, amber acquired deposit and green alignment ring. Added edge cues for off-screen and rear directions. The terminal shows alignment, distance, status and a separate Show Tracking HUD toggle.
+- Separated double-precision alignment and projection from detector acquisition. No automatic rotation, thrust, vanilla marker edits or changes to authorization. The HUD consumes the existing acquisition state without adding detector subscriptions.
+- Clean Debug build against retail SE2 4.1.1.97. All 156 offline checks passed. Keen's compatibility rebuild passed all five features. Direct inspection checked 99 types and 165 members with zero changes.
+
 ## 0.0.4 — 2026-12-18
 
 - Validated live ore detection on retail Steam SE2 4.1.1.97. The v0.0.4 tag preserves the tested 0.0.4c build settings and diagnostics. Steering and thrust remain disabled.

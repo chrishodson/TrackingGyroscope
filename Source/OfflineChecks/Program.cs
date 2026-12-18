@@ -14,6 +14,10 @@ AssemblyLoadContext.Default.Resolving += (context, name) =>
     return File.Exists(path) ? context.LoadFromAssemblyPath(path) : null;
 };
 CheckPoses();
+CheckOrientationTrace();
+CheckFeedback();
+CheckProjection();
+CheckHudLifecycle();
 CheckFocus();
 CheckLayout();
 CheckDetection();
@@ -282,20 +286,26 @@ static void CheckFocus()
     Check(Reject(cockpit, typing: true) != null && Reject(inspector, true, typing: true) != null, "Typing");
     Check(Reject(cockpit, cursor: true) != null, "Cockpit cursor owned by UI");
 }
-var state = new Designations<object>();
-var a = new object();
-var b = new object();
-var first = state.Observe(a);
-var second = state.Observe(b);
-Check(first.Id != second.Id && !first.Designated && !second.Designated, "Distinct, initially vanilla");
-Check(state.Set(a, first.Id, true) && first.Designated && !second.Designated, "Designate A alone");
-Check(state.Set(b, second.Id, true) && state.Set(a, first.Id, false) &&
-    !first.Designated && second.Designated, "Remove A designation independently");
-state.Remove(b);
-Check(state.Find(b) == null && !state.Set(b, second.Id, true), "Reject removed block");
-var replacement = state.Observe(b);
-Check(!state.Set(b, second.Id, true) && !replacement.Designated, "Reject stale identity after reuse");
-Check(new Designations<object>().Find(a) == null, "New session starts empty");
+CheckDesignations();
+
+[MethodImpl(MethodImplOptions.NoInlining)]
+static void CheckDesignations()
+{
+    var state = new Designations<object>();
+    var a = new object();
+    var b = new object();
+    var first = state.Observe(a);
+    var second = state.Observe(b);
+    Check(first.Id != second.Id && !first.Designated && !second.Designated, "Distinct, initially vanilla");
+    Check(state.Set(a, first.Id, true) && first.Designated && !second.Designated, "Designate A alone");
+    Check(state.Set(b, second.Id, true) && state.Set(a, first.Id, false) &&
+        !first.Designated && second.Designated, "Remove A designation independently");
+    state.Remove(b);
+    Check(state.Find(b) == null && !state.Set(b, second.Id, true), "Reject removed block");
+    var replacement = state.Observe(b);
+    Check(!state.Set(b, second.Id, true) && !replacement.Designated, "Reject stale identity after reuse");
+    Check(new Designations<object>().Find(a) == null, "New session starts empty");
+}
 CheckSelector(Path.GetFullPath(Path.Combine(game, "..", "GameData", "Vanilla", "Content")));
 
 static void CheckSelector(string content)
@@ -400,6 +410,130 @@ static void CheckPoses()
     var tilted = MountedPose.From(new RelativeTransform(Vector3.Zero,
         Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2)), grid);
     Check((tilted.Forward - Vector3.UnitY).Length() < 1e-5, "Noncommuting rotations use block then grid");
+}
+
+static void CheckOrientationTrace()
+{
+    var grid = new WorldTransform(new Vector3D(130400,-11030,-139520),
+        Quaternion.CreateFromAxisAngle(Vector3.UnitY, .82f));
+    var seat = new RelativeTransform(new Vector3(1,2,3),
+        Quaternion.CreateFromAxisAngle(Vector3.UnitX, .63f));
+    var basis = CockpitBasis.From(seat, grid);
+    var same = (Vector3D)MountedPose.From(seat, grid).Forward;
+    Check(basis.Describe(same) == "Forward" && basis.Describe(-same) == "Backward",
+        "Rotated seat and gyro share a grid transform");
+    var standard = CockpitBasis.From(new RelativeTransform(Vector3.Zero, Quaternion.Identity),
+        new WorldTransform(Vector3D.Zero, Quaternion.Identity));
+    foreach (var (axis, label) in new (Vector3D, string)[]
+        { (new(0,0,-1),"Forward"), (new(0,0,1),"Backward"), (new(0,1,0),"Up"),
+          (new(0,-1,0),"Down"), (new(-1,0,0),"Left"), (new(1,0,0),"Right") })
+        Check(standard.Describe(axis) == label, $"Cockpit axis {label}");
+    Check(basis.Describe(basis.Up) == "Up" && basis.Describe(-basis.Right) == "Left" &&
+        basis.Describe(basis.Right + same) == "Oblique" && basis.Describe(default) == "Unavailable",
+        "Rotated cockpit accepts angled and missing directions without guessing");
+    var trace = new OrientationTrace();
+    var state = new OrientationState(1, default, OreCatalog.Materials[0], "Right", false,
+        SignalState.Acquired, AlignmentBand.Fine, 1920, 1080);
+    Check(trace.Changed(state,0) && !trace.Changed(state,60000), "Steady orientation logs once");
+    var edge = state with { Edge=true };
+    Check(trace.Changed(edge,61000) && !trace.Changed(state,61001) && trace.Changed(state,61500),
+        "Changing clamp state logs with a debounce interval");
+    Check(trace.Changed(state with { Gyro=2 },62000) && trace.Changed(state with { Width=1280 },63000),
+        "Rebinding a gyro or resizing triggers diagnostics");
+}
+
+static void CheckFeedback()
+{
+    var origin = new Vector3D(130415.3, -11033.43, -139522.41);
+    var forward = new Vector3D(0,0,-1);
+    var point = origin + forward*96.5;
+    var straight = Alignment.Measure(origin, forward*3, point);
+    Check(straight is { Degrees: 0, Band: AlignmentBand.Aligned, Metres: 96.5 }, "Aligned non-unit axis");
+    Check(Alignment.Measure(origin, new(1,0,0), point) is { Degrees: 90 }, "Right angle");
+    Check(Alignment.Measure(origin, -forward, point) is { Degrees: 180 }, "Opposite axis");
+    var mount = MountedPose.From(new RelativeTransform(new Vector3(1,2,-3),
+        Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.71f)),
+        new WorldTransform(origin, Quaternion.CreateFromAxisAngle(Vector3.UnitY, -1.31f)));
+    var axis = (Vector3D)mount.Forward;
+    var angled = Alignment.Measure(mount.Position, axis, mount.Position + axis*88);
+    Check(angled is { Degrees: < 1e-8 } && Math.Abs(angled.Value.Direction.Length()-1) < 1e-12,
+        "Arbitrary mount and grid rotations determine aim");
+    Check(Alignment.Measure(new(), forward, new Vector3D(1e-12,0,-1)) is { Degrees: > 0 and < 1e-8 },
+        "Near-parallel angle retains precision");
+    Check(Alignment.Measure(origin, default, point) == null && Alignment.Measure(origin, forward, origin) == null &&
+        Alignment.Measure(origin, forward, null) == null, "Zero and missing target rejected");
+    Check(Alignment.Measure(origin, new(double.NaN,0,0), point) == null &&
+        Alignment.Measure(origin, forward, new Vector3D(double.PositiveInfinity,0,0)) == null,
+        "Nonfinite data rejected");
+    foreach (var (degrees, band) in new[] { (10.0001,AlignmentBand.Misaligned), (10,AlignmentBand.Approaching),
+        (2.0001,AlignmentBand.Approaching), (2,AlignmentBand.Fine), (.5,AlignmentBand.Fine),
+        (.49999,AlignmentBand.Aligned) })
+        Check(AlignmentLimits.Default.Classify(degrees) == band, $"Alignment boundary {degrees}");
+    Check(new AlignmentLimits(15,4,1).Classify(.7) == AlignmentBand.Aligned, "Configurable tolerance");
+    var acquired = TargetFeedback.Resolve(SignalState.Acquired, origin, forward, point);
+    Check(acquired.Status == "Aligned" && acquired.Centre == point && acquired.Values.Contains("°"),
+        "Acquired feedback carries current alignment and distance");
+    foreach (var state in Enum.GetValues<SignalState>())
+    {
+        if (state == SignalState.Acquired) continue;
+        var unavailable = TargetFeedback.Resolve(state, origin, forward, point);
+        Check(unavailable.Centre == null && unavailable.Aim == null && unavailable.Values == "",
+            $"Clear target and numbers on {state}");
+    }
+    Check(TargetFeedback.Resolve(SignalState.Acquired, origin, forward, null).State == SignalState.Lost,
+        "Missing acquisition never leaves old measurements");
+}
+
+static void CheckProjection()
+{
+    var m = new MatrixD { M11 = 0.75, M22 = 1.2, M34 = -1, M41 = -3, M42 = 1.2 };
+    var p = new Vector3D(6,1,-10);
+    var native = Vector3D.Transform(p,m);
+    var marker = HudProjection.Project(m,p,false,1920,1080);
+    Check(marker is { Edge:false } && Math.Abs(marker.Value.X-(1+native.X)*960)<1e-8 &&
+        Math.Abs(marker.Value.Y-(1-native.Y)*540)<1e-8, "View projection matches native homogeneous transform");
+    Check(HudProjection.Project(m,new(0,0,-1),true,1920,1080) is { X:960,Y:540,Edge:false },
+        "Direction ignores camera translation");
+    Check(HudProjection.Project(m,p,false,960,540) is { } scaled &&
+        Math.Abs(2*scaled.X-marker!.Value.X)<1e-8, "Logical viewport scaling");
+    Check(HudProjection.Project(m,new(100,0,-1),true,1920,1080) is { Edge:true, X:> 1800 and < 1920 },
+        "Off-screen axis clamped inside viewport");
+    Check(HudProjection.Project(m,new(7,1,12),false,1280,720) is { Edge:true, Dx:> 0, Dy:< 0 },
+        "Rear deposit preserves right and up without mirroring");
+    Check(HudProjection.Project(m,new(0,0,1),true,800,600) is { Edge:true, X:400, Dy:1 },
+        "Exactly behind gives deterministic bottom cue");
+    Check(HudProjection.Project(m,new(-1,0,0),true,1280,720) is { Edge:true,Dx:< 0 },
+        "Camera plane does not divide by zero");
+    Check(HudProjection.Project(m,default,true,1280,720) == null &&
+        HudProjection.Project(m,p,false,0,0) == null &&
+        HudProjection.Project(m,new(double.NaN,0,0),true,1280,720) == null, "Reject invalid projection");
+}
+
+static void CheckHudLifecycle()
+{
+    Check(HudVisibility.Current(true,true,5) && !HudVisibility.Current(false,true,5) &&
+        !HudVisibility.Current(true,false,5) && !HudVisibility.Current(true,true,501),
+        "Hide feedback on seat exit, unload and stale delivery");
+    Check(HudVisibility.Eligible(true,true,true,true) && !HudVisibility.Eligible(false,true,true,true) &&
+        !HudVisibility.Eligible(true,false,true,true) && !HudVisibility.Eligible(true,true,false,true) &&
+        !HudVisibility.Eligible(true,true,true,false), "HUD requires exact grid, designation, target request and toggle");
+    var blocks = new Designations<object>();
+    var gyro = new object();
+    var entry = blocks.Observe(gyro);
+    blocks.Set(gyro,entry.Id,true);
+    blocks.Select(gyro,entry.Id,TargetChoice.Highlight(1));
+    entry.Report(SignalState.Acquired, new Vector3D(20,2,3));
+    Check(blocks.SetHud(gyro,entry.Id,false) && !entry.ShowHud && entry.Centre.HasValue &&
+        blocks.Requested.Count() == 1 && entry.Target == OreCatalog.Materials[1], "Hide HUD without stopping detection");
+    blocks.Select(gyro,entry.Id,TargetChoice.Highlight(3));
+    Check(entry.Centre == null && entry.Signal == SignalState.Searching, "Changing ore clears previous target");
+    entry.Report(SignalState.Acquired, new Vector3D(1,2,3));
+    blocks.Select(gyro,entry.Id,TargetChoice.Off);
+    Check(!entry.ShowHud && entry.Centre == null && !blocks.Requested.Any(), "Off clears feedback independently");
+    blocks.Remove(gyro);
+    var replacement = blocks.Observe(gyro);
+    Check(replacement.ShowHud && replacement.Centre == null && !blocks.SetHud(gyro,entry.Id,false),
+        "Replacement rejects stale HUD toggle and starts empty");
 }
 
 static void Check(bool condition, string label)

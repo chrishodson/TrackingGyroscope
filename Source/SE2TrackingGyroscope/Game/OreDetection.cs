@@ -39,6 +39,7 @@ internal static partial class Hooks
 
     private static void EndDetection(Session world)
     {
+        if (world == server || world == Sessions.Client) ClearFeedback();
         if (Detectors.TryGetValue(world, out var service) && Detectors.Remove(world))
             service.Dispose();
         if (ReferenceEquals(pilotIdentity?.World, world)) pilotIdentity = null;
@@ -81,11 +82,16 @@ internal static partial class Hooks
                 var current = pilotIdentity;
                 if (service.Due(state.Revision, current))
                     service.Sample(state, current, initial.On);
+                if (FeedbackAvailable) service.PublishFeedback();
             }
             catch
             {
                 EndDetection(world);
-                foreach (var pair in state.Requested) pair.Value.Status = "Detection unavailable";
+                foreach (var pair in state.Requested)
+                {
+                    pair.Value.Status = "Detection unavailable";
+                    pair.Value.Report(SignalState.Unavailable);
+                }
                 throw;
             }
         });
@@ -130,12 +136,14 @@ internal sealed partial class OreDetection(Session world) : IDisposable
 
     internal void Drop(long gyro)
     {
+        if (source?.Entry.Id == gyro) ResetSource();
         locks.Remove(gyro);
         leases.DropOwner(gyro);
     }
 
     private void DetectorRemoved(Entity entity)
     {
+        ResetSource();
         leases.Remove(entity);
         next = 0;
     }
@@ -153,6 +161,7 @@ internal sealed partial class OreDetection(Session world) : IDisposable
 
     internal void Sample(Designations<Entity> state, Hooks.LocalPilot? player, bool snapshot)
     {
+        source = null;
         var requests = state.Requested.ToArray();
         var ids = requests.Select(x => x.Value.Id).ToHashSet();
         foreach (var id in locks.Keys.Where(id => !ids.Contains(id)).ToArray()) locks.Remove(id);
@@ -166,11 +175,15 @@ internal sealed partial class OreDetection(Session world) : IDisposable
         var active = new List<(CubeBlockComponent Block, Designations<Entity>.Entry Entry, Lock Track)>();
         foreach (var (entity, entry) in requests)
         {
-            var access = CheckAccess(entity, entry.Id, player, out var block);
+            var access = CheckAccess(entity, entry.Id, player, out var block, out var seat);
+            if (entry.ShowHud && seat != null && block?.Grid is { } gridForHud &&
+                (source == null || entry.Focus > source.Value.Entry.Focus))
+                source = new(block, gridForHud, seat, entry);
             if (!access.Granted || block?.Grid is not { } grid)
             {
                 locks.Remove(entry.Id);
                 entry.Status = $"{access.Status} · {access.Reason}";
+                entry.Report(SignalState.Unavailable);
                 continue;
             }
             var ore = entry.Target!.Value;
@@ -188,7 +201,7 @@ internal sealed partial class OreDetection(Session world) : IDisposable
             var grid = entity.TryGet<CubeBlockComponent>()?.Grid;
             var requestedGrid = active.FirstOrDefault(a => a.Track.Grid == grid).Track?.Grid;
             if (grid == null || requestedGrid == null) continue;
-            var access = CheckAccess(entity, null, player, out _, requestedGrid.Entity);
+            var access = CheckAccess(entity, null, player, out _, out _, requestedGrid.Entity);
             if (!access.Granted)
             {
                 detectorFailures.TryAdd(grid, access);
@@ -235,14 +248,24 @@ internal sealed partial class OreDetection(Session world) : IDisposable
             var result = track.Resolver.Resolve(origin, provider);
             var count = counts.GetValueOrDefault(track.Grid);
             track.Lost = result.Lost || (track.Lost && result.Target == null);
-            string status = count.Found == 0 && detectorFailures.TryGetValue(track.Grid, out var failure)
-                ? $"Detector: {failure.Status} · {failure.Reason}" :
-                count.Found == 0 ? "No Detector" : count.Working == 0 ? "Detector Offline" :
-                result.Target != null ? "Target Acquired" : track.Lost ?
-                "Target Lost" : "Searching";
-            string summary = $"{status} · detectors {count.Working} · matches {result.Matches}" +
-                (partial ? " · partial coverage" : "");
             var aim = result.Target;
+            var signal = count.Found == 0 ? detectorFailures.ContainsKey(track.Grid)
+                    ? SignalState.Unavailable : SignalState.NoDetector :
+                count.Working == 0 ? SignalState.Offline : aim != null ? SignalState.Acquired :
+                track.Lost ? SignalState.Lost : SignalState.Searching;
+            string status = signal switch
+            {
+                SignalState.Unavailable => $"Detector: {detectorFailures[track.Grid].Status} · {detectorFailures[track.Grid].Reason}",
+                SignalState.NoDetector => "No Detector",
+                SignalState.Offline => "Detector Offline",
+                SignalState.Acquired => "Target Acquired",
+                SignalState.Lost => "Target Lost",
+                _ => "Searching"
+            };
+            string coverage = $"detectors {count.Working} · matches {result.Matches}" +
+                (partial ? " · partial coverage" : "");
+            string summary = $"{status} · {coverage}";
+            entry.Report(signal, aim?.Position, coverage);
             entry.Status = summary + (aim == null ? "" : $" · {aim.Metres:F1} m");
             long now = Environment.TickCount64;
             if (summary != track.Last || !Nullable.Equals(track.LastId, aim?.Id) || (aim != null && now - track.LastLog >= 5000))
@@ -260,6 +283,7 @@ internal sealed partial class OreDetection(Session world) : IDisposable
     {
         if (disposed) return;
         disposed = true;
+        ResetSource();
         var callback = unload;
         unload = null;
         try

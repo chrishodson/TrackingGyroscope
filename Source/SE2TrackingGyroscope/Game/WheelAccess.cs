@@ -25,7 +25,7 @@ internal static partial class Hooks
     private static bool wasDown;
     private static volatile IPlatformWindow? platform;
     internal static IPlatformWindow? GameWindow => platform;
-    internal static void Trace(string message) => Log.Write($"[Wheel 004c] {message}");
+    internal static void Trace(string message) => Log.Write($"[Wheel 005] {message}");
 
     private static class Binding
     {
@@ -46,7 +46,7 @@ internal static partial class Hooks
     private static void Seated(CockpitInputHandlerComponent __instance) => cockpit = __instance;
     private static void Unseated(CockpitInputHandlerComponent __instance)
     {
-        if (ReferenceEquals(cockpit, __instance)) cockpit = null;
+        if (ReferenceEquals(cockpit, __instance)) { cockpit = null; ClearFeedback(); }
     }
 
     private static void Keys(InputDeviceManager devices)

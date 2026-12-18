@@ -35,6 +35,8 @@ internal static partial class Hooks
             CubeBlockComponent? seat = null;
             controller?.TryGetTopControllableWithComponent<CubeBlockComponent>(out seat);
             Vector3I? cell = seat?.Grid == null ? null : seat.AABB.Min;
+            if (FeedbackAvailable && cockpit != null && cell.HasValue)
+                CaptureCamera(controller);
             var old = pilotIdentity;
             if (old == null || old.World != client || !Nullable.Equals(old.Id, id) ||
                 old.Player != (players != null) || old.Controller != (controller != null) ||
@@ -57,9 +59,10 @@ internal sealed partial class OreDetection
     private readonly ConditionalWeakTable<Entity, LastAccess> lastAccess = new();
 
     private AccessResult CheckAccess(Entity entity, long? gyro, Hooks.LocalPilot? local,
-        out CubeBlockComponent? block, Entity? requestedGrid = null)
+        out CubeBlockComponent? block, out CubeBlockComponent? pilotSeat, Entity? requestedGrid = null)
     {
         block = null;
+        pilotSeat = null;
         var facts = new AccessFacts();
         string stage = "simulation authority";
         AccessResult result;
@@ -108,6 +111,8 @@ internal sealed partial class OreDetection
                 var seats = world.GetEntitiesOfType<SeatComponent>().Where(e =>
                     e.Get<SeatComponent>().Pilot != null && e.TryGet<CockpitComponent>() != null).Take(2).ToArray();
                 var occupied = seats.Length == 1 ? seats[0].TryGet<CubeBlockComponent>() : null;
+                if (occupied?.Grid != null && occupied.AABB.Min == cell && occupied.Grid.Entity == grid)
+                    pilotSeat = occupied;
                 facts.ControlledGrid = occupied?.Grid == null || occupied.AABB.Min != cell ? "unconfirmed" :
                     occupied.Grid.Entity == grid ? "same (occupied cockpit)" : "different (occupied cockpit)";
             }
@@ -152,7 +157,7 @@ internal sealed partial class OreDetection
         if (last.Message != message)
         {
             last.Message = message;
-            Log.Write($"[Access 004c] {(gyro.HasValue ? $"Gyro #{gyro}" : "Detector")} {message}");
+            Log.Write($"[Access 005] {(gyro.HasValue ? $"Gyro #{gyro}" : "Detector")} {message}");
         }
         return result;
     }

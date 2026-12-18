@@ -20,6 +20,7 @@ internal sealed class GyroInspector
     private readonly TextBlock label = new() { FontSize = 16, TextWrapping = TextWrapping.Wrap };
     private readonly Button toggle = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button select = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly Button hud = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly StackPanel panel = new() { Spacing = 6, Margin = new Thickness(8), IsVisible = false };
     private readonly StackPanel wrapper = new();
     private ScrollViewer? scroll;
@@ -56,6 +57,15 @@ internal sealed class GyroInspector
         }
         panel.Children.Add(toggle);
         panel.Children.Add(select);
+        panel.Children.Add(hud);
+        hud.Click += (_, _) => Guard(() =>
+        {
+            if (current == null || displayed is not { Designated: true } || !Matches(current)) return;
+            hud.IsEnabled = toggle.IsEnabled = select.IsEnabled = false;
+            sentAt = Environment.TickCount64;
+            current = current with { Hud = !displayed.ShowHud, ExpectedIdentity = displayed.Identity };
+            Hooks.Submit(current);
+        });
         select.Click += (_, _) =>
         {
             Hooks.Trace($"Terminal Select Target clicked, active={active == this}, enabled={select.IsEnabled}, visible={select.IsEffectivelyVisible}");
@@ -163,7 +173,7 @@ internal sealed class GyroInspector
     private void Change()
     {
         if (current == null || displayed == null || !Matches(current)) { Reset(); return; }
-        toggle.IsEnabled = false;
+        hud.IsEnabled = toggle.IsEnabled = select.IsEnabled = false;
         sentAt = Environment.TickCount64;
         current = current with { Desired = !displayed.Designated, ExpectedIdentity = displayed.Identity };
         Hooks.Submit(current);
@@ -205,7 +215,7 @@ internal sealed class GyroInspector
         if (!ReferenceEquals(request, current)) return;
         if (!Matches(request)) { Reset(); return; }
         sentAt = 0;
-        current = request with { Desired = null, ExpectedIdentity = null };
+        current = request with { Desired = null, ExpectedIdentity = null, Hud = null };
         displayed = reading;
         if (reading == null) { panel.IsVisible = false; return; }
         if (misses >= 8) return;
@@ -214,7 +224,6 @@ internal sealed class GyroInspector
             if (++misses == 8) Log.Write("Gyroscope selected but terminal property list was not found.");
             return;
         }
-        var p = reading.Position;
         var f = reading.Forward;
         var m = reading.Mount;
         string axis = Math.Abs(m.X) > .5 ? (m.X > 0 ? "+X" : "-X") :
@@ -222,10 +231,10 @@ internal sealed class GyroInspector
         label.Text = $"#{reading.Identity}  {Selected()?.DisplayName}  ·  cell {reading.Cell}\n" +
             $"{(reading.Designated ? "Designated" : "Vanilla")}   |   Steering OFF\n" +
             (reading.Designated ? (reading.Target == null ? "Tracking Off\n" :
-                $"{OreWheel.NameOf(reading.Target)} · {reading.Status}\n") : "") +
-            $"Mount → grid {axis}\n" +
-            $"World m   {p.X:F2}, {p.Y:F2}, {p.Z:F2}\n" +
-            $"Forward   {f.X:F3}, {f.Y:F3}, {f.Z:F3}";
+                $"{OreWheel.NameOf(reading.Target)} · {reading.Feedback.Status}\n" +
+                (reading.Feedback.Aim.HasValue ? reading.Feedback.Values + "\n" : "") +
+                (reading.Coverage.Length > 0 ? reading.Coverage + "\n" : "")) : "") +
+            $"Mount → grid {axis}";
         Canvas.SetLeft(markers[0], 60 + 60 * f.X);
         Canvas.SetLeft(markers[1], 60 + 60 * f.Y);
         Canvas.SetLeft(markers[2], 60 + 60 * f.Z);
@@ -233,7 +242,9 @@ internal sealed class GyroInspector
         select.IsVisible = reading.Designated && Hooks.Available;
         if (select.IsVisible)
             select.Content = $"Select Target  ·  {OreWheel.NameOf(reading.Target)}";
-        toggle.IsEnabled = true;
+        hud.IsVisible = reading.Designated && Hooks.FeedbackAvailable;
+        hud.Content = reading.ShowHud ? "Show Tracking HUD  ·  On" : "Show Tracking HUD  ·  Off";
+        hud.IsEnabled = toggle.IsEnabled = select.IsEnabled = true;
         panel.IsVisible = true;
     }
 }

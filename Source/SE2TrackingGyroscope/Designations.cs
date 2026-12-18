@@ -11,6 +11,19 @@ internal sealed class Designations<T> where T : class
         public bool Designated { get; set; }
         public Guid? Target { get; set; }
         public string Status { get; set; } = "Tracking Off";
+        public string Coverage { get; private set; } = "";
+        public bool ShowHud { get; set; } = true;
+        public long Focus { get; set; }
+        public SignalState Signal { get; private set; }
+        public Keen.VRage.Library.Mathematics.Vector3D? Centre { get; private set; }
+
+        public void Report(SignalState signal, Keen.VRage.Library.Mathematics.Vector3D? centre = null,
+            string coverage = "")
+        {
+            Signal = signal;
+            Coverage = coverage;
+            Centre = signal == SignalState.Acquired ? centre : null;
+        }
     }
 
     public long Revision { get; private set; }
@@ -27,8 +40,16 @@ internal sealed class Designations<T> where T : class
         var entry = Find(block);
         if (entry == null || entry.Id != expected) return false;
         entry.Designated = value;
-        if (!value) { entry.Target = null; entry.Status = "Tracking Off"; }
+        if (!value) { entry.Target = null; entry.Status = "Tracking Off"; entry.Report(SignalState.Searching); }
         Revision++;
+        return true;
+    }
+
+    public bool SetHud(T block, long? expected, bool visible)
+    {
+        if (Find(block) is not { Designated: true } entry || entry.Id != expected) return false;
+        entry.ShowHud = visible;
+        entry.Focus = ++Revision;
         return true;
     }
 
@@ -38,8 +59,9 @@ internal sealed class Designations<T> where T : class
         if (choice == null || entry == null || !entry.Designated || entry.Id != expected ||
             (choice.Material is Guid id && !OreCatalog.Materials.Contains(id))) return false;
         entry.Target = choice.Material;
+        entry.Report(SignalState.Searching);
         entry.Status = choice.Material == null ? "Tracking Off" : "Searching";
-        Revision++;
+        entry.Focus = ++Revision;
         return true;
     }
 }

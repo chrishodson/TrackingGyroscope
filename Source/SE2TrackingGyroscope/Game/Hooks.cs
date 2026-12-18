@@ -31,9 +31,10 @@ internal static partial class Hooks
     // The UI can request an inspection or an explicit state change. Only the
     // corresponding server update may dereference the terminal's secure IDs.
     internal sealed record Request(Session World, EntityId Accessor, EntityId Block,
-        bool? Desired, long? ExpectedIdentity);
+        bool? Desired, long? ExpectedIdentity, bool? Hud = null);
     internal sealed record Reading(long Identity, bool Designated, string Cell,
-        Vector3D Position, Vector3 Forward, Vector3 Mount, Guid? Target, string Status);
+        Vector3D Position, Vector3 Forward, Vector3 Mount, Guid? Target, TargetFeedback Feedback,
+        bool ShowHud, string Coverage);
 
     public static void Declare()
     {
@@ -53,6 +54,7 @@ internal static partial class Hooks
             f.Postfix(typeof(CockpitInputHandlerComponent), "Deactivate", typeof(Hooks), nameof(Unseated));
         }, main);
         DeclareDetection();
+        DeclareFeedback();
     }
 
     private static bool TerminalClose(TerminalScreenViewModel __instance) =>
@@ -62,6 +64,7 @@ internal static partial class Hooks
     internal static void Shutdown()
     {
         stopping = true;
+        ClearFeedback();
         var previous = server;
         server = null;
         pilotIdentity = null;
@@ -82,6 +85,7 @@ internal static partial class Hooks
         var nextServer = main.On && Sessions.Client != null ? Sessions.Server : null;
         if (server != nextServer)
         {
+            ClearFeedback();
             DetachDetection(server);
             pilotIdentity = null;
             Submit(null);
@@ -185,6 +189,11 @@ internal static partial class Hooks
             Trace($"Designation gyro #{entry.Id}: secure block and accessor resolved, sameGrid=True, AdvancedUse not evaluated by designation");
             Log.Write($"Gyro #{entry.Id} designation={desired}, world forward {pose.Forward}. Tracking OFF.");
         }
-        return new(entry.Id, entry.Designated, $"{cell.X}, {cell.Y}, {cell.Z}", pose.Position, pose.Forward, pose.Mount, entry.Target, !live.On && entry.Target != null ? "Detection unavailable" : entry.Status);
+        if (request.Hud is bool show && state.SetHud(entity, request.ExpectedIdentity, show))
+            Log.Write($"Gyro #{entry.Id} Show Tracking HUD={show}");
+        var info = TargetFeedback.Resolve(live.On ? entry.Signal : SignalState.Unavailable,
+            pose.Position, (Vector3D)pose.Forward, entry.Centre);
+        return new(entry.Id, entry.Designated, $"{cell.X}, {cell.Y}, {cell.Z}", pose.Position,
+            pose.Forward, pose.Mount, entry.Target, info, entry.ShowHud, live.On ? entry.Coverage : "");
     }
 }

@@ -2,7 +2,7 @@
 
 ## Approved development roadmap
 
-0.0.1 through 0.0.4 passed runtime validation. Follow [DESIGN.md](DESIGN.md) and the [feasibility report](Documentation/Feasibility.md). A milestone does not grant permission to download, install, write outside the project or launch the game.
+0.0.1 through 0.0.5 passed runtime validation. Follow [DESIGN.md](DESIGN.md) and the [feasibility report](Documentation/Feasibility.md). A milestone does not grant permission to download, install, write outside the project or launch the game.
 
 - [x] **0.0.1** Compile and load an empty plugin. Verify loading in the log.
   - [x] Scaffold, compile, deploy locally and pass Keen's offline compatibility checks against 4.1.1.97.
@@ -28,12 +28,27 @@
   - [x] Verified Tracking Off with native markers still visible, power cycling, detector and gyro replacement, and world unload with an active target.
   - [x] Six subscriptions and six releases. No plugin exceptions or stale activity logged after cleanup. Reviewed the known Harmony warning at shutdown.
   - [x] Offline checks covered access failures, target selection, duplicate detections, hysteresis and repeated session transitions.
-- [ ] **0.0.5** Display tracking status, target, distance and direction.
+- [x] **0.0.5** Display tracking status, target, distance and direction.
+  - [x] Implement the read-only terminal feedback, independent HUD toggle, cockpit overlay and reusable angle and projection math. Pass offline regression and compatibility checks.
+  - [x] Initial 0.0.5 playtest confirmed TargetFeedback loaded and the HUD attached. The player saw Copper, an error change from 89.45° to 0.36° and the Aligned indicator. Hiding the HUD kept Nickel detection active.
+  - [x] Build 0.0.5a with temporary orientation, render-coordinate and HUD lifecycle diagnostics. Test all six cockpit directions and change-only logging offline.
+  - [x] Confirmed all three mounts at 1920 × 1080. Up and Left were edge-clamped, Forward was centred. The rendered cues matched the calculated positions.
+  - [x] Verified world unload with Copper active, five matched HUD attachments and detachments, and five matched detector subscriptions and releases. Shutdown repeated the known Harmony warning with no plugin exception.
 - [ ] **0.0.6** Implement automatic rotation using the mounted axis and native torque and inertia. Verify roll preservation and absence of thrust commands.
 - [ ] **0.0.7** Implement manual override and failure handling. Test immediate release, neutral delay, revalidation, target loss and translation-only input.
 - [ ] **0.0.8** Implement multi-gyroscope coordination. Verify one controller per grid, standby behaviour and conventional torque contributions.
 - [ ] **0.0.9** Implement persistent per-block preferences where feasible. Verify uncertain identities restore disarmed and vanilla saves remain untouched.
 - [ ] **0.1.0** Complete and validate the playable single-player prototype using a designated vanilla gyroscope.
+
+## Future visual improvements
+
+The overall 0.0.5 HUD design was accepted in initial playtesting. Keep the mounted gyroscope's own forward axis as the aiming reference.
+
+- [ ] Mark the physical block's forward direction so players can identify the aiming face before flight.
+- [ ] Add temporary construction alignment guides to help orient the block during placement.
+- [ ] Refine the dark translucent HUD background and cyan accents for readability across bright and dark scenes.
+- [ ] Increase the contrast of the Aligned text.
+- [ ] Reduce overlap between off-screen axis and target indicators while preserving their bearings.
 
 ## Future debug mode
 
@@ -44,6 +59,8 @@
 - [ ] Investigate registration of a distinct Tracking Gyroscope alongside the original. Verify identity, client/server definitions, build menu, recipe, placement, reload and plugin removal. Keep this separate from 0.1.0.
 
 ## Technical checks by milestone
+
+- [ ] In future HUD regression tests, cover additional resolutions and scaling, camera look-around, first and third person, rear cues, native HUD hiding, localized names, target loss and reacquisition, multiple active selections, grid changes and block replacement.
 
 - [ ] For future selector regressions, retest multiple recipients, explicit Off, input isolation, cursor restoration and scaling across display settings.
 

@@ -12,6 +12,22 @@ Aim the mounted gyroscope's own local forward axis from its world position towar
 
 Use native rotational physics, available torque and grid inertia. Conventional gyroscopes retain normal behaviour and contribute available torque. Never manipulate grid transforms directly or apply automatic thrust.
 
+## 0.0.5 target feedback
+
+- Provide visual feedback only. No steering, thrust, changes to game permissions, vanilla content or native ore markers.
+- While piloting the relevant grid with an ore selected, display a compact native-style panel with localized ore, state, metres and angular error in degrees. Respect HUD visibility where practical, scale to the viewport and keep instruments clear. Keep coordinates, internal IDs and subscription diagnostics in development logs.
+- Project the mounted world forward direction as a cyan reticle and only the acquired deposit centre as an amber diamond. Use subtle edge cues for off-screen and rear directions. Show green for alignment. Camera orientation affects projection only.
+- Measure the angle between actual mounted forward and normalized target minus gyro position with double precision. Handle degenerate, non-finite and opposite directions. Keep thresholds tunable independently of acquisition and rendering for later control. Above 10° is misaligned, above 2° through 10° approaching alignment, 0.5° through 2° fine alignment, below 0.5° aligned.
+- Show searching, target acquired, aligned, no detector, detector offline, target lost and access unavailable. Drop invalid target markers, distances and angles immediately. Provide compact read-only terminal feedback and an independent per-block Show Tracking HUD toggle without changing designation or ore selection.
+- Use verified game APIs and separate UI and simulation work. Avoid per-frame searches and allocations. Remove overlays on seat exit, grid change or world unload. Exercise geometry, thresholds, invalid data, projection, visibility and target lifecycle offline and verify placement in game.
+
+Implementation for retail 4.1.1.97
+
+- Read CameraComponent.ViewProjectionMatrix from the client player's CameraSystem.RenderCameraEntity. In the native CockpitHUDScreen content grid, use the logical bounds across all rows and columns. Respect FlightHUDViewModel.HiddenByToggle. Draw a non-interactive overlay using Avalonia. The panel sits above the flight reticle and clear of the bottom resource clusters. Confirm the position in game.
+- Use homogeneous w=0 for the cyan axis and w=1 for the amber centre. Preserve the screen-plane bearing behind the camera and use the bottom edge for the ambiguous exactly rearward case. The green ring represents angular agreement at the gyro. A displaced camera can produce visual parallax even while aligned.
+- Use the existing server seat and exact grid checks at detector sampling time. Cache the matching seat and gyro only on the server, recheck membership and update the mounted pose between samples. Pass value snapshots to the UI and discard frames older than 500 ms. An invalid acquisition clears the centre and measurements. Compute angular error with atan2 of cross-product magnitude and clamped dot product.
+- Show Tracking HUD defaults on per gyro for this session. The last explicit ore selection or HUD enable action among eligible blocks determines the single displayed reading. Hiding it leaves detection running and permits the next most recently selected visible gyro to appear. This display choice never changes another gyro's target or assigns control.
+
 ## Alignment acceptance check
 
 With cockpit and grid orientation held fixed, compare two mounting

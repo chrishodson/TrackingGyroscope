@@ -1,8 +1,8 @@
-# Tracking Gyroscope 0.0.4c
+# Tracking Gyroscope 0.0.5a
 
 Single-player terminal prototype. Open the grid's **Control Panel** and select one vanilla gyroscope. In the property inspector, choose **Designate as Tracking Gyroscope** or **Remove designation**. Wait for the state label before leaving the panel. Tracking stays off. Ore selection requests live detection only. There is no automatic movement or save integration.
 
-The temporary inspector shows the block's name, session number, minimum occupied grid cell, grid-relative mount direction, world position in metres and world forward unit vector. Three signed X/Y/Z indicators visualize that vector, with zero at the center. It samples the selected block roughly every 400 ms. No cockpit direction is used.
+The inspector shows the block's name, session number, grid cell and mount direction. Three signed X/Y/Z indicators visualize its world forward vector. It samples roughly every 400 ms. The log retains detailed coordinates and forward vectors.
 
 The player must access the terminal through a block on the same grid. Group selections, other grids and non-gyro blocks are excluded. Designations exist only in the current session. A removed and rebuilt block starts undesignated.
 
@@ -14,15 +14,29 @@ The player must access the terminal through a block on the same grid. Group sele
 
 The centre shows the highlighted name and current preference. Cyan marks the hover and white marks the current ore. Press Escape to cancel. Releasing the shortcut without a highlight also preserves the previous choice. Click **Tracking Off** to clear the ore while retaining designation. Undesignating clears the selection. Selecting an ore never enables steering.
 
+## Cockpit target feedback
+
+Select an ore and pilot the same grid. **Show Tracking HUD** in the designated gyro's terminal toggles its display independently of detection. The toggle defaults on for a new block. If several gyros are eligible, the last one you selected an ore for or enabled the HUD on takes display priority. Tracking Off clears the request.
+
+The cyan circle shows the mounted forward direction. The amber diamond marks the estimated centre of the acquired deposit. Edge arrows indicate directions outside the camera view. A cue at the bottom can mean directly behind you. Turn the camera to check the bearing. Native ore markers are unchanged.
+
+Distance and angle are measured at the gyro. The green ring means the error is below 0.5°. Fine alignment covers 0.5° through 2°, approaching alignment covers above 2° through 10°, and larger errors are misaligned. The camera may be offset from the gyro, so the two symbols can appear apart even when aligned. No steering is applied.
+
+## Temporary orientation diagnostics
+
+Look for `[HUD 005a]` in the plugin log. The world axes use the occupied cockpit block. The three dot products are forward, up and right in that order. Negative values indicate backward, down or left. The cyan reticle follows the gyro independently of these labels.
+
+Each rendered snapshot reports its centre in local logical units and, where available, pixels relative to the game window's top left. Edge-clamped coordinates describe the actual edge cue. Turning the camera can move the cue without changing the physical alignment. Continuous motion does not trigger a log every frame. Switch Show Tracking HUD off, wait for detachment, then turn it back on and return to the cockpit for a fresh sample.
+
 ## Live detection diagnostics
 
 Select an ore on a designated gyro with a working, accessible detector on the same grid. Selection can activate a native detector subscriber. No detector settings are changed. **Tracking Off** clears this gyro's demand. Other gyros or native consumers can keep a detector active.
 
 The inspector shows ore, status, working detector count, unique matches and estimated distance in metres when available. **No Detector** means none accessible on that grid. **Detector Offline** means none operational. **Searching** includes ores excluded by detector filters. **Target Lost** indicates a previously valid deposit is no longer eligible. **Partial coverage** means the plugin could not confirm all detections already in range.
 
-Check the plugin log for the material GUID, estimated centre and normalized world direction on target changes and approximately every five seconds while acquired. The wheel remains a selector. Build 0.0.4c passed runtime validation for milestone v0.0.4 on SE2 4.1.1.97. Confirm LiveOreDetection is ON before testing. Zero new hooks for this feature is expected. It uses the existing session update and native removal callbacks. An unavailable InitialOreSnapshot means coverage may be partial.
+Check the plugin log for the material GUID, estimated centre and normalized world direction on target changes and approximately every five seconds while acquired. The wheel remains a selector. Build 0.0.4c passed runtime validation for milestone v0.0.4 on SE2 4.1.1.97. Confirm TargetFeedback and LiveOreDetection are ON before testing. Zero new hooks for this feature is expected. It uses the existing session update and native removal callbacks. An unavailable InitialOreSnapshot means coverage may be partial.
 
-Look for `[Access 004c]` after selecting an ore. The first reason identifies the blocking check. Flags report confirmed prerequisites and may stay false when an earlier step prevents evaluation. Only **Access granted** permits detection. **Access denied** includes native AdvancedUse returning false, a failed exact owner check or an unrelated grid. Check the reason. For recognized vanilla server blocks without block permissions, expect both gridOwner and blockOwner to be true and AdvancedUse to be unevaluated. **Identity unavailable**, **Entity unavailable**, **Permission information unavailable** and **API evaluation failure** each stop access without interpreting missing information as a native denial. Reports repeat only on changes. A blocked gyroscope prevents detector discovery.
+Look for `[Access 005]` after selecting an ore. The first reason identifies the blocking check. Flags report confirmed prerequisites and may stay false when an earlier step prevents evaluation. Only **Access granted** permits detection. **Access denied** includes native AdvancedUse returning false, a failed exact owner check or an unrelated grid. Check the reason. For recognized vanilla server blocks without block permissions, expect both gridOwner and blockOwner to be true and AdvancedUse to be unevaluated. **Identity unavailable**, **Entity unavailable**, **Permission information unavailable** and **API evaluation failure** each stop access without interpreting missing information as a native denial. Reports repeat only on changes. A blocked gyroscope prevents detector discovery.
 
 ## Keys
 
