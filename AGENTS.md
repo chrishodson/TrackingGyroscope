@@ -119,7 +119,7 @@ Develop **Tracking Gyroscope** as a single-player prototype using an explicitly 
 
 - Separate target providers, alignment controller, grid coordinator, game adapters and UI. Follow the approved requirements in DESIGN.md and the milestone order in ROADMAP.md.
 - Balance native same-grid detector subscriptions and cleanup. Reject stale or ineligible targets. Never apply automatic thrust or manipulate grid transforms.
-- Allow only one controller per grid. Yield immediately to manual rotation and validate the target after a neutral interval before resuming. Translation alone must not suspend tracking.
+- Allow only one controller per grid. Manual rotation immediately disengages steering until explicit re-engagement. Keep the ore selection and follow the handoff requirements in DESIGN.md. Translation alone must not suspend tracking.
 - Never modify vanilla save data. Restore uncertain block bindings disarmed. On failure, stop issuing tracking commands and return control to the game.
 - Keep planned milestones separate from verified implementation in the changelog.
 

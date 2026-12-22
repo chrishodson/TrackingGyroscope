@@ -43,6 +43,7 @@ internal static partial class Hooks
             var camera = controller?.CameraSystem?.RenderCameraEntity?.TryGet<CameraComponent>();
             if (camera == null) { ClearFeedback(); return; }
             var matrix = camera.ViewProjectionMatrix;
+            SteeringDrive.RenderView(matrix);
             lock (FrameGate)
             {
                 cameraMatrix = matrix;

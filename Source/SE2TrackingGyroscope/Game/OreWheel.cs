@@ -139,7 +139,14 @@ internal sealed partial class OreWheel
         Trace($"Input focus: gameActive={Hooks.GameWindow?.IsActive.ToString() ?? "missing"}, avaloniaActive={host?.IsActive.ToString() ?? "missing"}, focus={focus?.GetType().Name ?? "none"}, directTextBox={focus is TextBox}");
     }
 
-    private static bool FocusAllowed(Hooks.Access access)
+    internal static bool CanSteer(long press = 0)
+    {
+        if (open == null && waiting == null) return FocusAllowed(null, press);
+        if (press != 0) SteeringDrive.KeyEvent(press, open != null ? "rejected: selector open" : "rejected: selector pending");
+        return false;
+    }
+
+    private static bool FocusAllowed(Hooks.Access? access, long press = 0)
     {
         var host = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
         var game = Hooks.GameWindow;
@@ -147,13 +154,13 @@ internal sealed partial class OreWheel
         var visual = focus as Visual;
         bool typing = focus is TextBox || visual?.GetVisualAncestors().OfType<TextBox>().Any() == true;
         var focusedScreen = visual?.GetVisualAncestors().OfType<ScreenView>().FirstOrDefault();
-        bool terminal = access.Terminal != null;
+        bool terminal = access?.Terminal != null;
         var screens = new List<WheelScreen>();
         foreach (var view in host?.GetVisualDescendants().OfType<ScreenView>() ?? [])
         {
             if (!view.IsEffectivelyVisible || !view.IsEnabled) continue;
             var vm = view.DataContext as ScreenViewModel;
-            bool own = terminal && view is TerminalScreen && GyroInspector.OwnsTerminal(access, view);
+            bool own = terminal && view is TerminalScreen && GyroInspector.OwnsTerminal(access!, view);
             screens.Add(new(view.GetType().Name, vm?.NeedsGeneralUIInput ?? true,
                 vm != null && LowerScreens?.GetValue(vm) is true,
                 vm != null && InputBelow?.GetValue(vm) is true, own, ReferenceEquals(view, focusedScreen)));
@@ -162,10 +169,11 @@ internal sealed partial class OreWheel
         bool unrelated = blockers.Length != 0;
         bool chat = focus?.GetType().Name.Contains("Chat", StringComparison.OrdinalIgnoreCase) == true ||
             visual?.GetVisualAncestors().Any(x => x.GetType().Name.Contains("Chat", StringComparison.OrdinalIgnoreCase)) == true;
-        Trace($"Focus: host={host != null}, avaloniaActive={host?.IsActive}, hostVisible={host?.IsVisible}, gameActive={game?.IsActive}, showCursor={game?.ShowCursor}, captured={game?.CaptureCursor}, focus={focus?.GetType().Name ?? "none"}, focusScreen={focusedScreen?.GetType().Name ?? "none"}, typing={typing}, chat={chat}, unrelated={unrelated}, passive=[{string.Join(",", screens.Where(s => s.Passive).Select(s => s.Name))}], blockers=[{string.Join(",", blockers.Select(s => s.Name))}]");
+        if (access != null) Trace($"Focus: host={host != null}, avaloniaActive={host?.IsActive}, hostVisible={host?.IsVisible}, gameActive={game?.IsActive}, showCursor={game?.ShowCursor}, captured={game?.CaptureCursor}, focus={focus?.GetType().Name ?? "none"}, focusScreen={focusedScreen?.GetType().Name ?? "none"}, typing={typing}, chat={chat}, unrelated={unrelated}, passive=[{string.Join(",", screens.Where(s => s.Passive).Select(s => s.Name))}], blockers=[{string.Join(",", blockers.Select(s => s.Name))}]");
         string? reason = WheelScreen.Reject(host != null, game?.IsActive == true, typing, chat,
             terminal, game?.ShowCursor == true, screens);
-        if (reason != null) Trace($"Rejected: {reason}");
+        if (access != null && reason != null) Trace($"Rejected: {reason}");
+        if (press != 0) SteeringDrive.KeyEvent(press, $"focus={reason ?? "allowed"} gameActive={game?.IsActive} uiActive={host?.IsActive} cursor={game?.ShowCursor} captured={game?.CaptureCursor} typing={typing} chat={chat} focused={focus?.GetType().Name} blockers={string.Join(",",blockers.Select(s=>s.Name))}");
         return reason == null;
     }
 

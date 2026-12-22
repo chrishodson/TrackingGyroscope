@@ -14,6 +14,13 @@ AssemblyLoadContext.Default.Resolving += (context, name) =>
     return File.Exists(path) ? context.LoadFromAssemblyPath(path) : null;
 };
 CheckPoses();
+CheckSteering();
+CheckPilotTrace();
+CheckPilotIntent();
+CheckTargetHandoff();
+CheckThirdPersonFollow();
+CheckTraceWindow();
+CheckDiagnosticWindows();
 CheckOrientationTrace();
 CheckFeedback();
 CheckProjection();
@@ -23,6 +30,430 @@ CheckLayout();
 CheckDetection();
 CheckSessionCleanup();
 CheckAccess();
+
+[MethodImpl(MethodImplOptions.NoInlining)]
+static void CheckThirdPersonFollow()
+{
+    static bool Same(Quaternion? value, Quaternion expected)
+    {
+        if (value is not { } q) return false;
+        var d = Quaternion.Inverse(expected)*q;
+        return Math.Abs(d.X)+Math.Abs(d.Y)+Math.Abs(d.Z) < .00002f && Math.Abs(Math.Abs(d.W)-1)<.00002f;
+    }
+    // Live 0.0.6d view 3, frames 1907 and 2017. Native target remained
+    // almost fixed while the cockpit turned through about eight degrees.
+    Quaternion a = new(.6996408f,.17144261f,-.25168243f,.6463483f);
+    Quaternion b = new(.6979767f,.12151948f,-.21139286f,.67333096f);
+    Quaternion target = new(-.6996401f,-.17144158f,.25168175f,-.6463497f);
+    Quaternion seatA = new(-.056738123f,-.951758f,-.037683487f,.29919457f);
+    Quaternion seatB = new(-.063550085f,-.96966094f,-.017427146f,.23540458f);
+    var mount = Quaternion.Inverse(a)*seatA;
+    var follow = new CameraFollow();
+    Check(follow.Step(a,target,true,true,false)==null, "Initial follow sample makes no camera jump");
+    var moved = follow.Step(b,target,true,true,false);
+    Check(moved.HasValue && Same(moved.Value*mount,seatB), "Replay 006d turn through native relative cockpit orientation");
+    Check(follow.Step(b,moved!.Value,true,true,false)==null,"Stationary frame never repeats the correction");
+
+    var offset = Quaternion.CreateFromAxisAngle(Vector3.UnitX,.15f)*Quaternion.CreateFromAxisAngle(Vector3.UnitZ,.22f);
+    var c = Quaternion.CreateFromAxisAngle(Vector3.UnitY,.32f)*b;
+    follow.Reset();
+    follow.Step(a,a*offset,true,true,false);
+    var first = follow.Step(b,a*offset,true,true,false);
+    Check(Same(first,b*offset) && Same(follow.Step(c,first!.Value,true,true,false),c*offset),
+        "Preserve noncommuting pitch and roll offset across turns");
+    Check(follow.Step(b,c*offset,true,true,true)==null && follow.Step(a,c*offset,true,true,true)==null,
+        "Free look blocks target writes while the grid moves");
+    Check(Same(follow.Step(b,c*offset,true,true,false),b*offset),
+        "Rejoin the craft on free-look release without integrating twice");
+    Check(CameraFollow.Supported(true,0,false,true) && !CameraFollow.Supported(true,1,false,true) &&
+        !CameraFollow.Supported(true,0,null,true) && !CameraFollow.Supported(true,0,true,true) &&
+        !CameraFollow.Supported(false,0,false,true) && !CameraFollow.Supported(true,0,false,false),
+        "Exclude alternate modes, absent third-person controller, inside view, other seat and inoperable target");
+    Check(follow.Step(a,b*offset,true,false,false)==null && follow.Step(c,b*offset,true,true,false)==null,
+        "Mode changes discard previous motion");
+    Check(follow.Step(b,c,false,true,false)==null && follow.Step(a,target,true,true,false)==null,
+        "Disengagement discards the old orientation before rearming");
+    Check(follow.Step(default,target,true,true,false)==null && follow.Step(a,default,true,true,false)==null,
+        "Invalid attitudes never produce follow updates");
+    foreach (string reason in new[]{"Pilot disabled","Manual takeover","Detector or target lost"})
+    {
+        follow.Reset();
+        follow.Step(a,target,true,true,false);
+        var release = new AttitudeHandoff();
+        release.Begin(true,false,reason);
+        var delta = reason=="Manual takeover" ? Quaternion.CreateFromAxisAngle(Vector3.UnitX,.03f) : Quaternion.Identity;
+        var pilot = release.Seed(b)*delta;
+        release.ObservePilot(pilot);
+        Check(follow.Step(b,target,false,true,false)==null && Same(release.Resolve(b,target),b*delta),
+            $"{reason} keeps handoff exclusive and processes the pilot delta once");
+    }
+}
+
+static void CheckDiagnosticWindows()
+{
+    var edges = new ShortcutEdges();
+    Check(!edges.Observe(false) && edges.Observe(true) && edges.Current == 1, "First sampled steering press");
+    Check(!Enumerable.Range(0, 600).Any(_ => edges.Observe(true)), "Held steering key produces no repeated events");
+    Check(edges.Observe(false) && edges.Current == 1 && !edges.Observe(false), "Release shares press ID exactly once");
+    Check(edges.Observe(true) && edges.Current == 2 && edges.Observe(false) && edges.Current == 2, "Next toggle has distinct ID");
+    var view = new ViewWindow<int>();
+    Check(!view.Rows().Any(), "Empty view window");
+    for (int i=0; i<120; i++) view.Push(i);
+    Check(view.Rows().SequenceEqual(Enumerable.Range(0,120)), "Short turn retains all matched frames in order");
+    for (int i=120; i<10003; i++) view.Push(i);
+    Check(view.Rows().SequenceEqual(Enumerable.Range(0,72).Concat(Enumerable.Range(10003-48,48))),
+        "Long turn bounds camera export while preserving onset and release");
+}
+
+[MethodImpl(MethodImplOptions.NoInlining)]
+static void CheckTargetHandoff()
+{
+    const double dt = 1d / 60;
+    static SteeringGate Ready()
+    {
+        var gate = new SteeringGate();
+        gate.Arm(1, true);
+        for (int i = 0; i < 30; i++) gate.Tick(null, false, false, true, dt);
+        return gate;
+    }
+    static TorqueRoute Live(SteeringGate gate) => gate.Consume(true, true, false, true);
+
+    // Reproduce the non-precise DCS buffer. Removal sees the original slot only.
+    // A native addition queued while absent survives a subsequent TryRemoveFrom.
+    static bool SlotAfter(bool present, bool vanillaRan, bool rateRan, bool nearZero)
+    {
+        bool queuedAdd = vanillaRan && !present;
+        if (rateRan && nearZero) return queuedAdd;
+        return present || queuedAdd || rateRan;
+    }
+    // Recorded world rates and grid orientations from the first rebound in 0.0.6a.
+    var samples = new (int Tick, double Error, Quaternion Q, Vector3 Actual, Vector3 Desired)[]
+    {
+        (186, .450175, new(.6792493f,.033321086f,-.25907016f,.6858518f),
+            new(-.00012903675f,.000009377094f,-.00028099728f),
+            new(-.00012387320f,.00001762212f,-.00028274560f)),
+        (187, .450173, new(.6792487f,.033319257f,-.25907186f,.68585193f),
+            new(-.0001289832f,.0000093732015f,-.0002808807f),
+            new(-.00012382173f,.000017614815f,-.00028262831f)),
+        (188, .636496, new(.68012816f,.033585127f,-.25980884f,.6846876f),
+            new(.17253087f,.05923938f,-.078661755f),
+            new(.15156018f,.052048526f,-.06915350f))
+    };
+    var gate = Ready();
+    var controller = new RateController();
+    bool oldSlot = true, slot = true;
+    foreach (var s in samples)
+    {
+        var inv = Quaternion.Inverse(s.Q);
+        bool zero = Vector3.IsZero(Vector3.Transform(s.Desired, inv) - Vector3.Transform(s.Actual, inv));
+        Check(zero == (s.Tick != 188), $"Native IsZero predicate on captured tick {s.Tick}");
+        double angle = s.Error * RateController.Rad;
+        var plan = controller.Step(default, new(0,0,-1), new(0,1,0),
+            new(Math.Sin(angle),0,-Math.Cos(angle)), default, 1, dt);
+        Check(plan is { Settled: true } && plan.Value.Desired.Length() == 0,
+            $"Settled hysteresis retained at {s.Error} degrees for a stationary mount");
+        gate.Tick(null, false, false, true, dt);
+        var route = Live(gate);
+        oldSlot = SlotAfter(oldSlot, true, true, zero);
+        slot = SlotAfter(slot, route != TorqueRoute.Rate, route == TorqueRoute.Rate, zero);
+        Check(route == TorqueRoute.Rate && !gate.Pending && Live(gate) == TorqueRoute.Vanilla,
+            $"Exactly one rate decision on tick {s.Tick}, including zero corrections");
+        if (s.Tick == 186) Check(!oldSlot && !slot, "186 removes the existing impulse");
+        if (s.Tick == 187) Check(oldSlot && !slot, "187 only the old postfix leaks a queued native addition into 188");
+        if (s.Tick == 188) Check(slot, "188 recorded nonzero braking request still reaches rate solver");
+    }
+    // A stationary next tick without the recorded external kick must stay quiet.
+    Check(!SlotAfter(false, false, true, true), "Repeated zero commands never restore a vanilla impulse");
+    gate = Ready();
+    Check(gate.Consume(false,true,false,true) == TorqueRoute.Vanilla &&
+        gate.Consume(true,false,false,true) == TorqueRoute.Vanilla && gate.Pending && Live(gate)==TorqueRoute.Rate,
+        "Unrelated grid or scene leaves the piloted grid's authorization intact");
+    gate = Ready();
+    Check(gate.Consume(true,true,true,true)==TorqueRoute.Observe && !gate.Pending &&
+        Live(gate)==TorqueRoute.Vanilla, "Dry run observes once and cannot suppress vanilla");
+    gate = Ready();
+    Check(gate.Consume(true,true,false,false)==TorqueRoute.Vanilla && !gate.Pending,
+        "Invalid authority revokes an issued command");
+    foreach (var reason in new[]{"Off","Target lost","Ownership lost"})
+    {
+        gate = Ready();
+        gate.Stop(reason);
+        Check(!gate.Pending && gate.Owner == null && Live(gate)==TorqueRoute.Vanilla &&
+            !gate.Tick(null,false,false,true,dt), $"Return to vanilla after {reason} until rearmed");
+    }
+    // 0.0.6b manual takeover at tick 338. These attitudes differ by 22.87264 degrees.
+    Quaternion ship = new(.6713696f,.024008237f,-.2722851f,.6888739f);
+    Quaternion old = new(-.6277787f,-.17726077f,.38619316f,-.6521714f);
+    double gap = 2 * Math.Acos(Math.Abs((Quaternion.Inverse(ship)*old).W)) / RateController.Rad;
+    Check(Math.Abs(gap-22.87)<.01, "Recorded heading mismatch");
+    var handoff = new AttitudeHandoff();
+    foreach (string exit in new[]{"Pilot disabled","Manual takeover","Detector or target lost","No valid target"})
+    {
+        gate = Ready();
+        if (exit == "Manual takeover") gate.Tick(null,true,false,true,dt);
+        else gate.Stop(exit);
+        handoff.Begin(true,false,gate.Reason);
+        Check(!gate.Pending && gate.Owner == null && Live(gate)==TorqueRoute.Vanilla &&
+            handoff.NeedsSeed && handoff.Resolve(ship,old).Equals(ship), $"{exit} server first, zero stale demand");
+        var seed = handoff.Seed(ship);
+        Check(seed.Equals(ship) && !handoff.NeedsSeed, $"{exit} seeds once");
+        var pilot = exit == "Manual takeover" ? seed*Quaternion.CreateFromAxisAngle(Vector3.UnitX,.04f) : seed;
+        handoff.ObservePilot(pilot);
+        Check(handoff.Resolve(ship,old).Equals(pilot) && handoff.Resolve(ship,old).Equals(pilot),
+            $"{exit} pass native delta through once even during delayed delivery");
+        Check(handoff.Resolve(ship,pilot).Equals(pilot) && !handoff.Pending &&
+            handoff.Resolve(ship,old).Equals(old), $"{exit} release on native delivery");
+        for (int i=0;i<180;i++)
+            if (gate.Tick(null,false,false,true,dt)) throw new InvalidOperationException($"Rearmed after {exit}");
+        Check(gate.Phase==DrivePhase.Off && gate.Arm(1,true), $"{exit} neutral and recovered detector require explicit arming");
+        handoff.Begin(true,true,exit);
+        Check(!handoff.Pending && handoff.Resolve(ship,old).Equals(old), $"{exit} dry run remains vanilla");
+        handoff.Begin(false,false,exit);
+        Check(!handoff.Pending, $"{exit} no release write without previous ownership");
+    }
+    handoff.Begin(true,false,"Grid access lost");
+    Check(!handoff.Pending, "No handoff writes with lost authority");
+    foreach (var axis in new[]{Vector3.UnitX,Vector3.UnitY,Vector3.UnitZ,-Vector3.UnitZ})
+    {
+        handoff.Begin(true,false,"Manual takeover");
+        var input = handoff.Seed(ship)*Quaternion.CreateFromAxisAngle(axis,.015f);
+        handoff.ObservePilot(input);
+        Check(handoff.Resolve(ship,input).Equals(input) && !handoff.Pending,
+            $"Client first, preserve takeover input {axis}");
+    }
+    {
+        const DrivePhase phase = DrivePhase.Interface;
+        gate = Ready();
+        gate.Hold(phase);
+        Check(!gate.Pending && Live(gate)==TorqueRoute.Vanilla, $"{phase} cancels before computation");
+        for (int i=0;i<30;i++) gate.Tick(null,false,false,false,dt);
+        Check(Live(gate)==TorqueRoute.Vanilla && gate.Tick(null,false,false,true,dt) &&
+            Live(gate)==TorqueRoute.Rate, $"{phase} requires neutral delay and new validation");
+    }
+}
+
+[MethodImpl(MethodImplOptions.NoInlining)]
+static void CheckPilotIntent()
+{
+    var intent = new PilotIntent();
+    Check(PilotIntent.Looking(false,true) && PilotIntent.Looking(true,null) && !PilotIntent.Looking(true,false),
+        "Hold state distinguishes active free-look from a retained camera offset");
+    PilotDecision Read(long tick, double yaw, double pitch = 0, bool digital = false,
+        bool poll = true, bool looking = false, bool focused = true, double left = 0, double right = 0)
+        => intent.Evaluate(tick, poll, digital, looking, focused, pitch, yaw, left, right, .02);
+    const PilotDecision quiet = PilotDecision.None;
+    const PilotDecision key = PilotDecision.Digital;
+    const PilotDecision turn = PilotDecision.Accumulated;
+    Check(Read(19502,.015f,digital:true,poll:false)==key && Read(19506,0)==quiet,
+        "Right Arrow accepted at control write before reticle, release neutral");
+    Check(Read(1,0,-.015,digital:true,poll:false)==key && Read(2,0,.015,digital:true,poll:false)==key &&
+        Read(3,-.015,digital:true,poll:false)==key && Read(4,0,left:1,poll:false)==key &&
+        Read(5,0,right:1,poll:false)==key, "All digital directions bypass analog deadband");
+    Check(Read(6,0,digital:true,poll:false)==key, "Opposing flight inputs cannot mask a digital press");
+    Check(Read(7,-.0204,poll:false)==PilotDecision.Immediate && Read(7,0,.03,poll:false)==PilotDecision.Immediate,
+        "Large mouse movement acts before reticle");
+    Check(Read(1880,.0114,-.0012,poll:false)==quiet && Read(1880,.0114,-.0012)==quiet &&
+        Read(1880,.0114,-.0012)==quiet && Read(1881,.0114,-.0012)==turn,
+        "Measured small yaw crosses on second distinct tick without duplicate callback credit");
+    intent.Reset();
+    // First four native reticle samples of the captured mouse sweep (Pilot 6).
+    Check(Read(1861,.0006)==quiet && Read(1862,.0042)==quiet && Read(1863,.0066000004,-.0006)==quiet &&
+        Read(1864,.009)==quiet && Read(1865,.0096,-.0012)==turn, "Mouse ramp crosses at update 1865");
+    intent.Reset();
+    Check(Enumerable.Range(0,120).All(i=>Read(i, i%2==0 ? .0114 : -.0114)==quiet),
+        "Alternating jitter never adds across reversals");
+    Check(Enumerable.Range(120,120).All(i=>Read(i,.003,-.0006)==quiet),
+        "Steady low drift cannot build travel outside the five-update window");
+    Check(Enumerable.Range(240,120).All(i=>Read(i,0,looking:true)==quiet) &&
+        Read(360,.03,looking:true)==quiet, "Camera-only samples and stale look deltas cannot disengage");
+    Check(Read(400,.0114)==quiet && Read(401,.0114,looking:true)==quiet && Read(402,.0114)==quiet,
+        "Free-look resets partial motion");
+    Check(Read(403,.0114,focused:false)==quiet && Read(404,.0114)==quiet,
+        "Focus loss resets partial motion");
+    intent.Reset();
+    Check(Read(405,.0114)==quiet && Read(407,.0114)==quiet && Read(408,0)==quiet && Read(409,.0114)==quiet,
+        "Seat or phase reset, skipped updates and neutral input discard partial motion");
+    Check(Read(410,0,.0114)==quiet && Read(411,0,.0114)==turn,
+        "Independent pitch and yaw sums never combine");
+    intent.Reset();
+    Check(Enumerable.Range(0,4).All(i=>Read(i,-.0042)==quiet) && Read(4,-.0042)==turn,
+        "Consistent negative yaw may use all five updates");
+    foreach (bool digital in new[]{true,false})
+    {
+        intent.Reset();
+        var gate = new SteeringGate();
+        gate.Arm(1,true);
+        for(int i=0;i<60;i++) gate.Tick(null,false,false,true,1d/60);
+        bool pending = gate.Pending;
+        var decision = digital ? Read(0,.015,digital:true,poll:false) : Read(0,.0114);
+        if (!digital) decision = Read(1,.0114);
+        if (decision != quiet) gate.Stop("Manual takeover");
+        for(int i=0;i<90;i++) gate.Tick(null,false,false,true,1d/60);
+        Check(pending && !gate.Pending && gate.Owner == null && gate.Phase == DrivePhase.Off &&
+            gate.Arm(1,true), $"Takeover clears pending steering until explicit engagement, digital={digital}");
+    }
+}
+
+static void CheckPilotTrace()
+{
+    // 4.1.1.97 reticle-mode defaults. Fixture inputs, never a hardware sample.
+    static bool Yaw(float yaw) => SteeringGate.Pilot(0, yaw, 0, 0, .02);
+    static float Mouse(int counts) => counts * .4f * .0015f;
+    Check(!Yaw(.015f) && !Yaw(-.015f), "Digital yaw at full value falls below takeover");
+    Check(!Yaw(Mouse(1)) && !Yaw(Mouse(33)) && Yaw(Mouse(34)), "Small analog yaw and first crossing at default sensitivity");
+    Check(Enumerable.Repeat(Mouse(5),35).All(y => !Yaw(y)) && 35 * Mouse(5) > .02,
+        "Sustained small turns do not accumulate in the current pilot gate");
+    Check(!Yaw(0) && SteeringGate.Pilot(0,0,1,0,.02), "Neutral flight during camera movement differs from cockpit roll");
+
+    var w = new PilotWindow();
+    Check(!w.Observe(false) && !w.Take(), "No trace on idle polls");
+    Check(w.Observe(true) && w.Take() && w.Observe(false) && w.Take() && w.Count == 2 && w.Tick == 0,
+        "Short tap and release retained separately within one update");
+    for (int i = 0; i < PilotWindow.Quiet; i++) w.EndTick();
+    Check(!w.Open && w.Observe(true) && w.Attempt == 2 && w.Count == 0, "Neutral interval separates attempts");
+    for (int i = 0; i < PilotWindow.MaxTicks; i++) { w.Observe(true); w.EndTick(); }
+    Check(!w.Open && !w.Observe(true), "Continuous motion cannot immediately restart a capped capture");
+    for (int i = 0; i < PilotWindow.Quiet; i++) w.EndTick();
+    w.Observe(true);
+    for (int i = 0; i < PilotWindow.MaxRows; i++) w.Take();
+    Check(!w.Take() && w.EndTick() && w.Count == PilotWindow.MaxRows, "Callback burst capped");
+    for (int i = 0; i < 12; i++)
+    {
+        for (int j = 0; j < PilotWindow.Quiet; j++) w.EndTick();
+        w.Observe(true);
+    }
+    Check(w.Attempt == PilotWindow.Attempts && !w.Open, "Per-seat attempt budget enforced");
+}
+
+static void CheckSteering()
+{
+    const double r = RateController.Rad, dt = 1d/60;
+    var f = new Vector3D(0,0,-1);
+    var u = new Vector3D(0,1,0);
+    var right = new Vector3D(1,0,0);
+    Vector3D Heading(double radians) => new(Math.Sin(radians), 0, -Math.Cos(radians));
+    var control = new RateController();
+    Check(SteeringSafety.Working(false, true, 1) && !SteeringSafety.Working(true, true, 1) &&
+        !SteeringSafety.Working(false, false, 1) && !SteeringSafety.Working(false, true, 0) &&
+        !SteeringSafety.Working(false, true, double.NaN), "Power loss and invalid gyro capacity fail closed");
+    var ore = Guid.NewGuid();
+    Check(SteeringSafety.Acquired(true,ore,SignalState.Acquired,f) &&
+        !SteeringSafety.Acquired(true,ore,SignalState.Lost,f) &&
+        !SteeringSafety.Acquired(true,null,SignalState.Acquired,f) &&
+        !SteeringSafety.Acquired(false,ore,SignalState.Acquired,f) &&
+        !SteeringSafety.Acquired(true,ore,SignalState.Acquired,null),
+        "Reject lost target, Tracking Off, removed designation and stale centre");
+    Check(Enum.GetValues<DrivePhase>().All(phase => !SteeringSafety.Apply(true,phase,true) &&
+        !SteeringSafety.Apply(false,phase,false) && SteeringSafety.Apply(false,phase,true)==(phase==DrivePhase.Active)),
+        "Dry run never writes and powered operation requires active authority");
+    RotationPlan? Plan(Vector3D? target, Vector3D v = default) =>
+        control.Step(default, f, u, target, v, .6, dt);
+    foreach (double degrees in new double[] {0,.5,5,45,90,180})
+    {
+        control.Reset();
+        var p = Plan(Heading(degrees*r))!.Value;
+        Check(Math.Abs(p.Error-degrees)<1e-8 && p.Settled == (degrees < .5) &&
+            (degrees == 0 ? p.Desired.Length()==0 : p.Desired.Length()>0 &&
+            p.Desired.Length() <= RateController.MaxAccel*dt+1e-10 &&
+            (degrees == 180 ? p.Axis == u : p.Axis.Y < -.999)), $"Steering at {degrees} degrees");
+    }
+    foreach (var (mount,up,goal) in new[]{(f,u,right),(u,-f,right),(right,u,f)})
+    {
+        var p = control.Step(default,mount,up,goal,default,.5,dt)!.Value;
+        Check(Vector3D.Dot(Vector3D.Cross(p.Axis,mount),goal) > .999 &&
+            Math.Abs(Vector3D.Dot(p.Desired,mount)) < 1e-9, $"Shortest swing from {mount} without roll");
+    }
+    Check(Plan(null)==null && Plan(default(Vector3D))==null && Plan(new(double.NaN,0,0))==null &&
+        Plan(f,new(double.PositiveInfinity,0,0))==null &&
+        control.Step(default,f,u,right,default,0,dt)==null &&
+        control.Step(default,f,u,right,default,1,0)==null, "Reject missing aim, invalid motion, timing and torque");
+    Check(Plan(right,u)!.Value.Desired.Length() <= 10*r+1e-9 &&
+        Plan(Heading(r),-u*.12)!.Value.Desired.Length() < .12, "Limit excessive momentum and brake near aim");
+    Check(Plan(f,f*.03)!.Value.Desired == f*.03 && Plan(Heading(.55*r))!.Value.Settled &&
+        !Plan(Heading(.7*r))!.Value.Settled, "Preserve roll and avoid tolerance chatter");
+
+    // Torque-limited scalar plant. Uses actual velocity feedback and finite native response.
+    foreach (var (torque,inertia,hz,initial) in new[]{(10d,20d,60,0d),(1d,50d,60,-.03),(1d,15d,30,.06)})
+    {
+        control.Reset();
+        double angle=0, velocity=initial, peak=0, excess=0;
+        int exits=0;
+        bool reached=false;
+        for(int i=0;i<60*hz;i++)
+        {
+            double a=torque/inertia, step=1d/hz;
+            var p=control.Step(default,Heading(angle),u,right,-u*velocity,a,step)!.Value;
+            var command=-p.Desired.Y;
+            if (Math.Abs(command-velocity)>Math.Min(a,RateController.MaxAccel)*step+1e-9)
+                throw new InvalidOperationException("Acceleration limit");
+            peak=Math.Max(peak,Math.Abs(command));
+            velocity+=Math.Clamp((command-velocity)*.8,-a*step,a*step);
+            angle+=velocity*step;
+            excess=Math.Max(excess,angle-Math.PI/2);
+            if (reached && !p.Settled) exits++;
+            reached=p.Settled;
+        }
+        Check(peak<=10*r+1e-9 && peak>5*r && reached && exits==0 && excess<.5*r &&
+            Math.Abs(velocity)<1e-7, $"Closed loop torque={torque} inertia={inertia} Hz={hz}, overshoot={excess/r:F3} deg");
+    }
+    Check(!SteeringGate.Pilot(.01,0,0,0,.02) && SteeringGate.Pilot(-.03,0,0,0,.02) &&
+        SteeringGate.Pilot(0,.1,0,0,.02) && SteeringGate.Pilot(0,0,.4,0,.02) &&
+        SteeringGate.Pilot(0,0,0,.4,.02), "Pitch, yaw and both roll overrides ignore noise and exclude translation");
+    var gate = new SteeringGate();
+    Check(!gate.Arm(null,true) && !gate.Arm(1,false) && gate.Arm(1,true) &&
+        !gate.Arm(2,true) && gate.Owner==1, "Require unambiguous eligible owner and refuse competing gyro");
+    Check(!gate.Tick(null,true,false,true,dt) && gate.Phase==DrivePhase.Off && gate.Owner==null,
+        "Manual rotation switches steering Off");
+    Check(gate.Arm(1,true) && !gate.Tick(null,false,true,true,dt) &&
+        gate.Phase==DrivePhase.Interface, "UI alone immediately suspends");
+    for(int i=0;i<29;i++)
+        if (gate.Tick(null,false,false,true,dt)) throw new InvalidOperationException("Early resume");
+    Check(!gate.Tick(null,false,false,false,dt) && gate.Tick(null,false,false,true,dt),
+        "UI pause requires neutral and fresh validation");
+    foreach(string reason in new[]{"Target lost","Power lost","Seat exit","World unload","Access lost","Control error"})
+    {
+        Check(!gate.Tick(reason,false,false,true,dt) && gate.Owner==null && gate.Reason==reason &&
+            !gate.Tick(null,false,false,true,dt) && gate.Arm(2,true) && gate.Phase==DrivePhase.Waiting,
+            $"Clear control and require fresh engagement after {reason}");
+    }
+    gate.Stop("Session ended");
+    gate.Stop("Session ended");
+    Check(gate.Owner==null && gate.Phase==DrivePhase.Off, "Idempotent session cleanup");
+}
+
+static void CheckTraceWindow()
+{
+    var trace = new TraceWindow<int>();
+    for (int i = 1; i <= 500; i++) trace.Push(i, 0.5);
+    Check(trace.Entry == null && trace.Rows().Count() == TraceWindow<int>.Before &&
+        trace.Rows().First().Index == 456, "Only the last 45 pre-entry updates survive, 0.5 is outside");
+    trace.Push(501, .4829);
+    trace.Push(502, null);
+    trace.Push(503, .45);
+    trace.Push(504, .50);
+    trace.Push(505, .1);
+    trace.Push(506, 3.3034);
+    Check(trace.Entry == 501 && trace.Rebound == 504 && !trace.Done,
+        "First tolerance exit is independent of steering hysteresis and missing samples");
+    for (int i = 507; i <= 600; i++) trace.Push(i, 7.784);
+    Check(trace.Done && trace.Tick == 564 && trace.Rows().All(pair => pair.Index == pair.Row)
+        && trace.Rows().First().Index == 456, "Freeze one ordered capture 60 ticks after first rebound");
+    var timeout = new TraceWindow<int>();
+    for (int i = 0; i < 400; i++) timeout.Push(i, .25);
+    Check(timeout.Done && timeout.Tick == 151 && timeout.Rebound == null,
+        "Stable alignment ends capture without waiting indefinitely");
+    var longest = new TraceWindow<int>();
+    for (int i = 1; i <= 800; i++) longest.Push(i, i >= 501 && i < 651 ? .4 : 2);
+    Check(longest.Rows().Count() == 256 && longest.Rows().First().Index == 456 &&
+        longest.Rows().Last().Index == 711 && longest.Rebound == 651,
+        "Last possible rebound retains entire bounded window");
+    var early = new TraceWindow<int>();
+    early.Push(1, 5);
+    early.Push(2, null, true);
+    early.Push(3, .1);
+    Check(early.Done && early.Rows().Last().Row == 2 && early.Entry == null,
+        "Disengagement seals pre-entry diagnostics without accepting stale updates");
+}
 
 static void CheckAccess()
 {

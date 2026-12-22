@@ -17,14 +17,17 @@ internal sealed class OreProvider<T>(Guid material) : ITargetProvider<T> where T
     private readonly Dictionary<T, Vector3D> centres = new();
     internal void Observe(Deposit<T> ore, Vector3D detector, double range)
     {
-        if (ore.Material != material || !double.IsFinite(range) || range <= 0) return;
-        var min = ore.Min;
-        var max = ore.Max;
-        if (!(min.X <= max.X && min.Y <= max.Y && min.Z <= max.Z)) return;
+        if (ore.Material == material && InRange(ore.Min, ore.Max, detector, range))
+            centres.TryAdd(ore.Id, ore.Min + (ore.Max - ore.Min) * 0.5);
+    }
+
+    internal static bool InRange(Vector3D min, Vector3D max, Vector3D detector, double range)
+    {
+        if (!double.IsFinite(range) || range <= 0 ||
+            !(min.X <= max.X && min.Y <= max.Y && min.Z <= max.Z)) return false;
         var nearest = new Vector3D(Math.Clamp(detector.X, min.X, max.X),
             Math.Clamp(detector.Y, min.Y, max.Y), Math.Clamp(detector.Z, min.Z, max.Z));
-        if ((nearest - detector).LengthSquared() < range * range)
-            centres.TryAdd(ore.Id, min + (max - min) * 0.5);
+        return (nearest - detector).LengthSquared() < range * range;
     }
 
     public IEnumerable<Candidate<T>> Candidates() => centres.Select(c => new Candidate<T>(c.Key, c.Value));

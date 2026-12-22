@@ -21,7 +21,7 @@ internal static partial class Hooks
 {
     // Only value data crosses from the local controller to the server.
     internal sealed record LocalPilot(Session World, IdentityId? Id, bool Player, bool Controller,
-        Vector3I? ControlCell, string? Failure);
+        Vector3I? ControlCell, string? Failure, Keen.VRage.DCS.Accessors.DEntity ClientGrid = default);
 
     private static void ObservePlayer(Session client)
     {
@@ -36,12 +36,16 @@ internal static partial class Hooks
             controller?.TryGetTopControllableWithComponent<CubeBlockComponent>(out seat);
             Vector3I? cell = seat?.Grid == null ? null : seat.AABB.Min;
             if (FeedbackAvailable && cockpit != null && cell.HasValue)
+            {
                 CaptureCamera(controller);
+                SteeringDrive.SampleView(controller, seat!);
+            }
             var old = pilotIdentity;
-            if (old == null || old.World != client || !Nullable.Equals(old.Id, id) ||
+            var grid = seat?.Grid?.Entity.DEntity ?? default;
+            if (old == null || old.ClientGrid != grid || old.World != client || !Nullable.Equals(old.Id, id) ||
                 old.Player != (players != null) || old.Controller != (controller != null) ||
                 !Nullable.Equals(old.ControlCell, cell) || old.Failure != null)
-                pilotIdentity = new(client, id, players != null, controller != null, cell, null);
+                pilotIdentity = new(client, id, players != null, controller != null, cell, null, grid);
         }
         catch (Exception e)
         {

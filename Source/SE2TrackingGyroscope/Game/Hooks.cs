@@ -31,10 +31,10 @@ internal static partial class Hooks
     // The UI can request an inspection or an explicit state change. Only the
     // corresponding server update may dereference the terminal's secure IDs.
     internal sealed record Request(Session World, EntityId Accessor, EntityId Block,
-        bool? Desired, long? ExpectedIdentity, bool? Hud = null);
+        bool? Desired, long? ExpectedIdentity, bool? Hud = null, bool? Steer = null);
     internal sealed record Reading(long Identity, bool Designated, string Cell,
         Vector3D Position, Vector3 Forward, Vector3 Mount, Guid? Target, TargetFeedback Feedback,
-        bool ShowHud, string Coverage);
+        bool ShowHud, string Coverage, string Steering, bool Armed);
 
     public static void Declare()
     {
@@ -55,6 +55,9 @@ internal static partial class Hooks
         }, main);
         DeclareDetection();
         DeclareFeedback();
+        SteeringDrive.Declare(feedback);
+        SteeringDrive.DeclareTrace();
+        SteeringDrive.DeclarePilotTrace();
     }
 
     private static bool TerminalClose(TerminalScreenViewModel __instance) =>
@@ -64,6 +67,8 @@ internal static partial class Hooks
     internal static void Shutdown()
     {
         stopping = true;
+        StopSteering("Shutdown");
+        SteeringDrive.LeaveSeat();
         ClearFeedback();
         var previous = server;
         server = null;
@@ -86,6 +91,8 @@ internal static partial class Hooks
         if (server != nextServer)
         {
             ClearFeedback();
+            StopSteering("Session changed");
+            SteeringDrive.LeaveSeat();
             DetachDetection(server);
             pilotIdentity = null;
             Submit(null);
@@ -125,7 +132,7 @@ internal static partial class Hooks
             if (input != null)
             {
                 input.OnBeforeProcessInput += Keys;
-                Trace($"Shortcut subscribed: {Binding.Label}, keyboard={input.Keyboard != null}, gameWindow={platform != null}, ui={ui != null}");
+                Trace($"Shortcut subscribed: steering={SteeringLabel}, keyboard={input.Keyboard != null}, gameWindow={platform != null}, ui={ui != null}");
             }
         });
     }
@@ -138,6 +145,8 @@ internal static partial class Hooks
 
     private static void AfterUpdate(Session __instance)
     {
+        if (ReferenceEquals(__instance, server)) SteeringDrive.EndTraceTick();
+        if (ReferenceEquals(__instance, Sessions.Client)) SteeringDrive.EndPilotTick();
         if (stopping || __instance.IsUnloading)
         {
             EndDetection(__instance);
@@ -191,9 +200,21 @@ internal static partial class Hooks
         }
         if (request.Hud is bool show && state.SetHud(entity, request.ExpectedIdentity, show))
             Log.Write($"Gyro #{entry.Id} Show Tracking HUD={show}");
+        if (request.Steer is bool arm && request.ExpectedIdentity == entry.Id && entry.Designated)
+        {
+            try
+            {
+                if (!arm) SteeringDrive.Stop("Pilot disabled", entry.Id);
+                else if (Detectors.TryGetValue(request.World, out var service))
+                    service.EngagePilot(state, pilotIdentity, entry.Id);
+                else SteeringDrive.Reject("Select an acquired ore");
+            }
+            catch (Exception ex) { SteeringDrive.Fault(ex); }
+        }
         var info = TargetFeedback.Resolve(live.On ? entry.Signal : SignalState.Unavailable,
             pose.Position, (Vector3D)pose.Forward, entry.Centre);
         return new(entry.Id, entry.Designated, $"{cell.X}, {cell.Y}, {cell.Z}", pose.Position,
-            pose.Forward, pose.Mount, entry.Target, info, entry.ShowHud, live.On ? entry.Coverage : "");
+            pose.Forward, pose.Mount, entry.Target, info, entry.ShowHud, live.On ? entry.Coverage : "",
+            SteeringDrive.Status(entry.Id), SteeringDrive.Owner == entry.Id);
     }
 }

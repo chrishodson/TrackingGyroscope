@@ -29,8 +29,9 @@ internal static partial class Hooks
 
     private static class Binding
     {
+        internal static readonly DigitalInput Steer = PluginKeys.Get("enableSteering", "Keyboard::NumpadDecimal");
         internal static readonly DigitalInput Select = PluginKeys.Get("selectTarget", "Keyboard::Numpad0");
-        internal static readonly string Label = PluginKeys.Label("selectTarget", "Keyboard::Numpad0");
+        internal static readonly string SteeringLabel = PluginKeys.Label("enableSteering", "Keyboard::NumpadDecimal");
     }
 
     internal sealed record Access(Session World, Request? Terminal, long? Block, object? Seat, bool Hold);
@@ -43,10 +44,14 @@ internal static partial class Hooks
     private static readonly ConditionalWeakTable<Access, SeatBinding> Occupancy = new();
     internal static bool Available => selector.On && ui != null && Server != null;
 
-    private static void Seated(CockpitInputHandlerComponent __instance) => cockpit = __instance;
+    private static void Seated(CockpitInputHandlerComponent __instance)
+    {
+        cockpit = __instance;
+        SteeringDrive.Seated(__instance);
+    }
     private static void Unseated(CockpitInputHandlerComponent __instance)
     {
-        if (ReferenceEquals(cockpit, __instance)) { cockpit = null; ClearFeedback(); }
+        if (ReferenceEquals(cockpit, __instance)) { cockpit = null; SteeringDrive.LeaveSeat(); SteeringDrive.Focus(false); ClearFeedback(); }
     }
 
     private static void Keys(InputDeviceManager devices)
@@ -55,6 +60,7 @@ internal static partial class Hooks
         try { ReadShortcut(devices); }
         catch (Exception ex)
         {
+            StopSteering("Input error");
             devices.OnBeforeProcessInput -= Keys;
             Trace($"Shortcut monitoring stopped after input error: {ex}");
             Dispatcher.UIThread.Post(() => OreWheel.Cancel("input error"));
@@ -63,12 +69,16 @@ internal static partial class Hooks
 
     private static void ReadShortcut(InputDeviceManager devices)
     {
-        // Read only the configured shortcut. Native CancelRadialMenu owns Escape.
+        // Read only the configured shortcuts. Native CancelRadialMenu owns Escape.
         var keyboard = devices.Keyboard;
+        bool steering = keyboard?.GetDigitalState(Binding.Steer) == true;
+        bool edge = steeringEdges.Observe(steering);
+        long id = steeringEdges.Current;
+        if (edge) SteeringDrive.Edge(id, steering, keyboard != null);
+        ReadSteeringKey(steering, id, edge);
         bool down = keyboard?.GetDigitalState(Binding.Select) == true;
         if (down == wasDown) return;
         wasDown = down;
-        Trace($"{Binding.Label} {(down ? "press" : "release")} keyboard={keyboard != null}, cockpit={cockpit != null}, available={Available}");
         Dispatch("shortcut", () =>
         {
             OreWheel.LogFocus();
@@ -96,6 +106,7 @@ internal static partial class Hooks
         Trace($"Begin: terminal={access.Terminal != null}, gyro={access.Block}, hold={access.Hold}, feature={selector.On}, ui={ui != null}, server={Server != null}");
         if (!Available) { Trace("Rejected: selector, UI or server unavailable"); return; }
         if (!OreWheel.Reserve(access)) return;
+        SteeringDrive.Focus(false);
         Trace("Eligible: queued server designation lookup");
         wheelQueue.Enqueue(new(access, null, null, Environment.TickCount64));
     }
@@ -125,10 +136,12 @@ internal static partial class Hooks
             if (work.Choice != null)
             {
                 if (work.Id != entry.Id) continue;
+                var previous = entry.Target;
                 if (state.Select(entity, entry.Id, work.Choice))
                 {
+                    if (previous != entry.Target) SteeringDrive.Stop("Selection changed", entry.Id);
                     if (entry.Target == null) DropGyro(world, entry.Id);
-                    Log.Write($"Gyro #{entry.Id} target={entry.Target?.ToString() ?? "Off"}. Steering OFF.");
+                    Log.Write($"Gyro #{entry.Id} target={entry.Target?.ToString() ?? "Off"}. {SteeringDrive.Status(entry.Id)}.");
                 }
                 else Trace($"Rejected: selection invalid for gyro #{entry.Id}");
                 return;

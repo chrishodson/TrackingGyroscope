@@ -4,7 +4,7 @@ Follow [ROADMAP.md](ROADMAP.md) for milestone order and priorities. This checkli
 
 ## Verified milestones
 
-0.0.1 through 0.0.5 passed runtime validation. Follow [DESIGN.md](DESIGN.md) and the [feasibility report](Documentation/Feasibility.md). A milestone does not grant permission to download, install, write outside the project or launch the game.
+0.0.1 through 0.0.6 passed runtime validation. Follow [DESIGN.md](DESIGN.md) and the [feasibility report](Documentation/Feasibility.md). A milestone does not grant permission to download, install, write outside the project or launch the game.
 
 - [x] **0.0.1** Compile and load an empty plugin. Verify loading in the log.
   - [x] Scaffold, compile, deploy locally and pass Keen's offline compatibility checks against 4.1.1.97.
@@ -37,10 +37,26 @@ Follow [ROADMAP.md](ROADMAP.md) for milestone order and priorities. This checkli
   - [x] Confirmed all three mounts at 1920 × 1080. Up and Left were edge-clamped, Forward was centred. The rendered cues matched the calculated positions.
   - [x] Verified world unload with Copper active, five matched HUD attachments and detachments, and five matched detector subscriptions and releases. Shutdown repeated the known Harmony warning with no plugin exception.
 
+- [x] **0.0.6 — Automatic rotation** validated on 0.0.6g, 2026-12-22.
+  - [x] Trace both torque jobs and pilot input in 4.1.1.97. Implement the independent toggle, dry-run default, mounted-axis controller and essential override. Run offline checks.
+  - [x] First dry run passed in target mode. Confirmed six features, 10°/s cap, correct correction direction, no automatic motion, roll override, neutral recovery and Off.
+  - [x] Archive failed powered run and verify the bounded 0.0.6a diagnostic build offline.
+  - [x] Inspect the 0.0.6a trace and reproduce the deferred native target addition in an offline model. Implement exclusive target-mode routing in 0.0.6b and check both solver bindings offline.
+  - [x] Verified native target execution in dry run and exclusive target control during powered alignment, including 151 settled ticks without rebound.
+  - [x] Implement manual disengagement, native current-attitude handoff and bounded pose diagnostics in 0.0.6c. Replay the 22.87° mismatch offline for Off, manual takeover and detector loss.
+  - [x] Archive both 0.0.6c traces and verify 0.0.6d shortcut and camera diagnostics offline.
+  - [x] Correlate 0.0.6d Decimal Off with command release and native pose. The first press to disengage succeeded. The specific 0.0.6c report remains unattributed. Compare manual and powered turns in third-person mode 0 and confirm the retained follow target.
+  - [x] Implement 0.0.6e measured-rotation follow and replay the captured turn offline.
+  - [x] Build 0.0.6f bounded pilot diagnostics and compare default yaw scaling offline.
+  - [x] Confirm 0.0.6f digital yaw, mouse input and camera-only free-look with steering Off. Replay the comparison offline against 0.0.6g.
+  - [x] Passed 305 offline checks and both compatibility builds. Verified dry-run input and camera-only free-look. Powered yaw takeover passed on the input tick and on the fifth mouse sample. Both preserved the pilot delta and remained Off until explicit engagement. Third-person follow and current-heading release passed visual review.
+  - [x] Verified Decimal Off, camera follow inactive, two balanced HUD attachments, one balanced detector subscription, session cleanup and shutdown. Dry run remains the launch default.
+
 ## Path to v0.1.0
 
-- [ ] **0.0.6 — Next, not started.** Validate rotation commands in dry-run mode first, without applying them. Then test steering with independent engagement, immediate manual override and disengagement. Use the mounted axis and native torque and inertia. Verify roll preservation and absence of thrust commands. Selecting a target alone must leave steering disarmed.
-- [ ] **0.0.7** Refine manual takeover, braking, alignment stability and failure handling. Test immediate release, neutral delay, revalidation, target loss and translation-only input.
+- [ ] **0.0.7** Refine manual takeover, braking, alignment stability and failure handling. Test immediate release, explicit re-engagement, revalidation, target loss and translation-only input.
+  - [ ] Retain broader regression coverage for angular mode, three mounts, display status, explicit controller selection, ore selection without engagement, pitch and roll takeover, low-level drift, braking, sleeping grids, roll preservation and absence of thrust.
+  - [ ] Retain camera checks for offset, zoom, free-look transitions and first-person exclusion. Cover UI suspension, target changes, detector and gyro power, access loss, removal, seat exit and unload under active control. No further powered tests are scheduled for 0.0.6.
 - [ ] **0.0.8** Implement multi-gyroscope coordination. Verify one controller per grid, standby behaviour and conventional torque contributions.
 - [ ] **0.0.9** Persist per-block preferences where feasible. Restore steering disarmed. Verify uncertain identities stay disarmed and vanilla saves remain untouched.
 - [ ] **0.1.0** Complete and validate the playable single-player ore-tracking prototype using a designated vanilla gyroscope.
@@ -87,7 +103,7 @@ The overall 0.0.5 HUD design was accepted in initial playtesting. Keep the mount
 - [ ] Reduce overlap between off-screen axis and target indicators while preserving their bearings.
 - [ ] Hide technical diagnostics from the player by default. Provide an opt-in debug mode for raw coordinates, mounted and world vectors, internal IDs and other test-only information. Keep block identification, ore selection, status and actionable errors visible during normal play. Preserve current diagnostics until this work is scheduled.
 - [ ] Check placement alongside native instruments and include counters and detailed logging in debug mode.
-- [ ] Investigate the recurring Harmony blacklist warning at shutdown. No plugin failure was identified through v0.0.5. Continue monitoring without suppression.
+- [ ] Investigate the recurring Harmony blacklist warning at shutdown. No plugin failure was identified through v0.0.6. Continue monitoring without suppression.
 
 ### Ore targeting accuracy
 
@@ -105,7 +121,7 @@ The overall 0.0.5 HUD design was accepted in initial playtesting. Keep the mount
 
 - [x] Checked the targeting packs and Harmony. Restored six approved packages into the project-local cache.
 - [ ] For future detection regressions, test a populated initial snapshot, partial coverage, overlapping detectors, range and filter changes, grid separation, non-owner access and world reload in one process.
-- [ ] For 0.0.6–0.0.7, trace both native rotation modes, sleeping grids and pilot input timing. Test the mounting checks in DESIGN.md, opposite targets, near-zero displacement, braking and neutral interval.
+- [ ] For 0.0.6–0.0.7, trace both native rotation modes, sleeping grids and pilot input timing. Test the mounting checks in DESIGN.md, opposite targets, near-zero displacement, braking and continued disengagement after input returns to neutral.
 - [ ] For 0.0.8, determine how to select the active block and handle removal, splits and merges without conflicting commands.
 - [ ] For 0.0.9, verify block identity after reload, replacement and copying. Determine which preferences can safely be restored.
 - [ ] For runtime validation, obtain approval for launch and external writes. Use a new disposable world and leave existing saves untouched. Verify disabling the plugin restores vanilla behaviour.

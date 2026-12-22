@@ -6,7 +6,7 @@ using SE2Core;
 namespace SE2TrackingGyroscope;
 
 /// <summary>
-/// Session-only terminal designation. No flight or detector commands.
+/// Session-only ore tracking with explicit steering engagement and default dry run.
 ///
 /// Layout (keeps game updates cheap - see the skill's "Surviving game updates"):
 ///   Game\      the ONLY code that touches the game: feature declarations + hooks (Game\Hooks.cs)
@@ -32,7 +32,7 @@ public class TrackingGyroscopePlugin : IPlugin, IDisposable
         Log.Init("TrackingGyroscope");
         var version = System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(
             typeof(TrackingGyroscopePlugin).Assembly)?.InformationalVersion;
-        Log.Write($"Plugin loaded. Tracking Gyroscope {version}. Target feedback. Steering OFF.");
+        Log.Write($"Plugin loaded. Tracking Gyroscope {version}. Steering OFF.");
         Log.Flush();
         _timer = new Timer(_ => Pump(), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(1));
     }

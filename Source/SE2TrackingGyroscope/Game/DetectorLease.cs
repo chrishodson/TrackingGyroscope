@@ -48,6 +48,15 @@ internal sealed class DetectorLease : IDisposable
     public Entity Entity { get; }
     public OreDetectorComponent Detector { get; }
     public bool Complete { get; private set; }
+    internal bool Contains(OreDetectionId id, Guid ore, Keen.VRage.Library.Mathematics.Vector3D position)
+    {
+        if (!feed.Known.TryGetValue(id, out var deposit) || deposit.Material.Guid != ore ||
+            !OreProvider<OreDetectionId>.InRange(deposit.Bounds.Min, deposit.Bounds.Max, position, Detector.Range))
+            return false;
+        foreach (var material in Detector.SearchedMaterials)
+            if (material.Guid == ore) return true;
+        return false;
+    }
     public IEnumerable<KeyValuePair<OreDetectionId, VoxelMaterialDeposit>> Known => feed.Known;
 
     public DetectorLease(Session world, Entity entity, OreDetectorComponent detector,

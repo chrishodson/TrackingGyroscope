@@ -1,6 +1,60 @@
-# Tracking Gyroscope 0.0.5a
+# Tracking Gyroscope 0.0.6g
 
-Single-player terminal prototype. Open the grid's **Control Panel** and select one vanilla gyroscope. In the property inspector, choose **Designate as Tracking Gyroscope** or **Remove designation**. Wait for the state label before leaving the panel. Tracking stays off. Ore selection requests live detection only. There is no automatic movement or save integration.
+## Cockpit input comparison
+
+For a future approved diagnostic launch, use local `steering.json` with `{"DryRun":true,"Diagnostics":true,"PilotDiagnostics":true,"Deadband":0.02}`. PilotDiagnostics defaults to false. Check for `Pilot input capture requested=True` and PilotInputTrace ON. Keep steering Off. In the same seated third-person view, pause at least one second between attempts. Compare the first nonzero event and the later reticle poll for each attempt. Use the bound actions if remapped.
+
+| Attempt | Expected dispatch and native client evidence | Expected decision at reticle defaults |
+| --- | --- | --- |
+| Tap then hold digital yaw in separate attempts, free-look off | Left or Right with signed magnitude 1, control write and yaw magnitude 0.015. Check whether the tap ends before the reticle poll. | Digital on the first accepted write, even below 0.02. |
+| Small deliberate horizontal mouse sweep, free-look off | Analog dispatch followed by cockpit write. At default sensitivity, 19 counts yield 0.0114 yaw. | Accumulated on the second consecutive 0.0114 sample. A single 34-count sample yields 0.0204 and triggers Immediate. |
+| Repeat the sweep with free-look held and no flight input | Expect freeLookDelta, no corresponding cockpit write and neutral processed axes at the next poll. Check both tag and held state. | Camera movement alone should never trigger takeover. |
+
+The cockpit write exposes separate digital look and roll fields. Detection runs independently of optional tracing. The analog instantaneous threshold defaults to 0.02. For smaller turns, each pitch or yaw axis must reach 0.020 total travel in two to five consecutive client reticle samples. Reversals and values below 0.002 clear that axis. Held values count once per update. At 60 Hz, the second sample arrives about 17 ms after the first, the fifth about 67 ms after the first. Physical input can wait up to another update for sampling. Very slow deliberate turns may be filtered, and sufficiently strong coherent drift can resemble deliberate motion.
+
+Free-look, focus loss, seat changes, missing updates and steering transitions reset accumulated travel. The held flag takes precedence over a lingering camera offset. After takeover the existing current-heading handoff passes native pilot input through once. Re-engagement must be explicit.
+
+Each [Pilot n] window begins on nonzero rotation or third-person free-look dispatch. Limits per seat are nine attempts, each ending after 15 quiet client updates, 120 updates, 384 rows or seat exit. Rows retain callback order within a client update. Raw PYR means signed pitch, yaw and roll at native action dispatch before sensitivity, with release recorded as zero. Control names identify the mapping, not a physical device ID. A control row pairs the raw event with processed axes and the actual override decision inside that callback. A poll can reuse held values without a new raw event. Blank fields are unavailable.
+
+clientWrite reports completion of the native cockpit control write. gridRotation is the client grid's control vector in grid axes. reticleResult records native execution and the resulting client target. Correlate separate pose and solver logs by pose and monotonic ms. Client update numbers are local counters. Client writes alone cannot prove server acceptance or craft motion.
+
+## Third-person follow
+
+In external third-person mode 0, live steering advances the native follow target with measured grid rotation. The game still smooths the view. Check `followApplied` in the bounded view trace against the client grid and target quaternions. Expect no corrections during free-look, first-person, dry run or manual takeover. Stationary frames and the initial reference sample may also report false.
+
+## Shortcut and camera diagnostics
+
+With diagnostics enabled, follow one `[SteerKey n]` ID from the configured steering key's press through the decision, UI checks where applicable, server validation and state transitions. Release uses the same ID and may precede asynchronous validation. An Off press bypasses the engagement focus gate as before. Its result includes command and handoff flags and the matching pose number. A key edge means a state change at SE2's OnBeforeProcessInput poll. A tap entirely between polls cannot be confirmed. No typed text or unrelated keys are recorded by this trace.
+
+For a future authorized comparison, start with a short manual turn while steering is Off. Release the controls for at least 16 client updates before the next turn. Keep the seat, camera mode and free-look state unchanged. Compare `[View n]` runs labelled manual and live. Dry run is labelled separately. Up to six manual windows per seat and one window per active engagement keep the first 72 and last 48 samples, with up to 16 updates after release. Logs export asynchronously.
+
+Each frame number counts eligible client updates. Compare controller, composition, mode index, inside (third-person camera forced inside), observingSeat and both free-look flags before comparing turns. Each sample reads gridQ, seatQ, renderQ and the projection direction together. targetQ is the native target. followQ and followPoint reconstruct the native target-based aim before smoothing. They do not prove that branch ran. Check operable and free-look first. Blank values mean unavailable. Use monotonic ms to compare with the separate server traces.
+
+## Temporary steering trace
+
+With diagnostics enabled, look for `[Turn n]` in the plugin log. The trace starts at the first eligible command per engagement. Its tick index counts server updates. The capture retains 45 preceding updates, the first error below 0.5°, the first subsequent error at or above 0.5° and 60 more updates. It closes on release or after 150 updates without rebound following entry. At most 256 rows are exported. The header records both crossing indexes. A release after capture completion still appears in the ordinary steering log.
+
+Read each row using its tick and monotonic millisecond stamp. Log line timestamps reflect deferred export. World angular velocities are in rad/s. The target path records grid orientation, the solver's native target argument and the stored target before and after computation. Angular mode has no native target quaternion.
+
+In target mode expect nativeTargetRan=False with a consumed exclusive rate request even at zero correction. Expect True during dry run and any captured fallback to vanilla. Release ends the turn trace.
+
+The separate [Pose n] capture keeps up to 12 early samples and 60 recent server updates, including up to 16 updates starting at release. Compare shipQ, receivedQ and solverQ against client gridQ, seatQ, priorQ, seedQ and outputQ. Look for a single current-attitude seed and any pilot delta in outputQ. A pending handoff expires after 30 server updates with a warning if native delivery is unconfirmed.
+
+Use serverMs, clientMs and renderMs for timing. Zero timestamps and empty values mean unobserved. rotationDeg and incrementDeg are native first-person state. Presence alone cannot establish the active view. viewProjectionW is the spatial part of the render matrix's clip-W column for comparing perspective view direction with the client seat.
+
+Computed impulses are grid-local. `applyInput` is the slot at the matched native application job. `appliedDeltaOmega` measures the world angular velocity change across that job. The final effective impulse is not separately exposed. A missing slot is marked `absent`. A question mark means the value could not be observed, including when no matching application ran. Neither means a measured zero. A consumed command indicates that the rate argument was set or the solver returned. Check the application columns independently.
+
+Single-player terminal prototype. Open the grid's **Control Panel** and select one vanilla gyroscope. In the property inspector, choose **Designate as Tracking Gyroscope** or **Remove designation**. Wait for the state label before leaving the panel. Selecting an ore requests detection only. Steering starts off every session.
+
+## Steering preflight
+
+1. Sit in the cockpit of an unparked, dynamic grid you own. Use a working gyro and same-grid detector. Select an ore with **Numpad 0** and wait for a valid target.
+2. With one designated gyro, tap **Numpad Decimal**. With several, open that gyro's terminal from the cockpit and click **Enable Steering**. Close the terminal to leave UI pause. Only one gyro can steer. Its HUD has priority if enabled.
+3. Confirm **Steering DRY RUN · Active**. This calculates commands without applying them. Compare the mounted direction with the target and inspect `[Steer]` logs for the native mode, error in degrees, world correction axis and actual and desired rates in rad/s. The command cap is approximately 0.17453 rad/s.
+4. Pitch, yaw or roll to disengage. Steering must stay Off with the ore selected after input goes neutral. Translation alone should have no effect. Opening the wheel suspends steering.
+5. Only while steering is active, tap the steering key or turn off **Enable Steering** to disarm without clearing the ore. Target loss or replacement, changing ore, Tracking Off, power or access loss, and leaving the seat require explicit re-engagement.
+
+The optional local `steering.json` beside the loaded DLL is read at startup. Defaults are `{"DryRun":true,"Diagnostics":true,"Deadband":0.02}`. Deadband accepts 0 through 0.1. Diagnostics controls periodic command samples. Missing or invalid configuration defaults to dry run. Keep dry run enabled for initial validation. A separately approved powered test requires setting `DryRun` to `false` before launch and then explicitly engaging in game.
 
 The inspector shows the block's name, session number, grid cell and mount direction. Three signed X/Y/Z indicators visualize its world forward vector. It samples roughly every 400 ms. The log retains detailed coordinates and forward vectors.
 
@@ -16,11 +70,11 @@ The centre shows the highlighted name and current preference. Cyan marks the hov
 
 ## Cockpit target feedback
 
-Select an ore and pilot the same grid. **Show Tracking HUD** in the designated gyro's terminal toggles its display independently of detection. The toggle defaults on for a new block. If several gyros are eligible, the last one you selected an ore for or enabled the HUD on takes display priority. Tracking Off clears the request.
+Select an ore and pilot the same grid. **Show Tracking HUD** in the designated gyro's terminal toggles its display independently of detection. The toggle defaults on for a new block. While disarmed, if several gyros are eligible, the last one you selected an ore for or enabled the HUD on takes display priority. Tracking Off clears the request.
 
 The cyan circle shows the mounted forward direction. The amber diamond marks the estimated centre of the acquired deposit. Edge arrows indicate directions outside the camera view. A cue at the bottom can mean directly behind you. Turn the camera to check the bearing. Native ore markers are unchanged.
 
-Distance and angle are measured at the gyro. The green ring means the error is below 0.5°. Fine alignment covers 0.5° through 2°, approaching alignment covers above 2° through 10°, and larger errors are misaligned. The camera may be offset from the gyro, so the two symbols can appear apart even when aligned. No steering is applied.
+Distance and angle are measured at the gyro. The green ring means the error is below 0.5°. Fine alignment covers 0.5° through 2°, approaching alignment covers above 2° through 10°, and larger errors are misaligned. The camera may be offset from the gyro, so the two symbols can appear apart even when aligned. The steering line reports activity independently of alignment.
 
 ## Temporary orientation diagnostics
 
@@ -40,7 +94,7 @@ Look for `[Access 005]` after selecting an ore. The first reason identifies the 
 
 ## Keys
 
-**Numpad 0** opens the wheel while held. To rebind, place a `keys.json` beside the deployed DLL before startup, for example `{"selectTarget":"Keyboard::O"}`. Check personal bindings first.
+**Numpad 0** opens the wheel while held. **Numpad Decimal** toggles steering. Numpad 1 is reserved for a native camera binding. To rebind, place a `keys.json` beside the deployed DLL before startup, for example `{"selectTarget":"Keyboard::Numpad0","enableSteering":"Keyboard::NumpadDecimal"}`. Check personal bindings first.
 
 ## Before you run it
 
@@ -51,11 +105,11 @@ save you care about first.
 
 ## 0.0.3 wheel regression checklist
 
-1. Check version 0.0.3, TrackingGyroscope ON (4 hooks), OreSelector ON (2 hooks), both sessions and no new plugin errors.
+1. Check version 0.0.6g, all eight features ON, both sessions and no new plugin errors.
 2. Without a detector, verify 14 equal slices, native icons and localized names for Iron, Nickel, Cobalt, Copper, Gold, Silver, Platinum, Uranium, Titanium, Chromium, Lead, Magnesium, Silicon and Ice. Confirm hover and current markers.
 3. Try both input modes. Test Escape, empty release, explicit Off and focus loss. Confirm cancellation preserves the prior choice and cursor mode returns to normal.
 4. Designate two gyros. Check cockpit access requires choosing one. Change one preference and verify the other is unaffected. Replace a block and confirm the replacement starts empty.
-5. While seated, move the mouse around the open wheel. Check for unintended steering and verify normal controls immediately after closing. No detection results or distances should appear.
+5. While seated, move the mouse around the open wheel. Check for unintended steering and verify normal controls immediately after closing. With no detector, no deposit distance should appear.
 
 ## 0.0.2 regression checklist
 

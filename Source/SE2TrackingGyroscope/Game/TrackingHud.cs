@@ -24,6 +24,7 @@ internal sealed class TrackingHud : Grid
     private readonly Indicators cues = new();
     private readonly TextBlock name = new() { Foreground = Gold, FontSize = 16, MaxWidth = 145,
         TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock steering = new() { Foreground = White, FontSize = 14 };
     private readonly TextBlock status = new() { Foreground = Cyan, FontSize = 14 };
     private readonly TextBlock values = new() { Foreground = White, FontSize = 16 };
     private Guid? material;
@@ -45,6 +46,7 @@ internal sealed class TrackingHud : Grid
         var content = new StackPanel { Spacing = 2 };
         content.Children.Add(row);
         content.Children.Add(status);
+        content.Children.Add(steering);
         var plate = new Border
         {
             Background = Brush("#D209202C"), BorderBrush = Cyan, BorderThickness = new Thickness(2,0,0,0),
@@ -54,7 +56,7 @@ internal sealed class TrackingHud : Grid
         Children.Add(new Viewbox
         {
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
-            MaxWidth = 360, MaxHeight = 66, Margin = new Thickness(24,80,24,0),
+            MaxWidth = 360, MaxHeight = 86, Margin = new Thickness(24,80,24,0),
             Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, Child = plate
         });
         Children.Add(cues);
@@ -128,6 +130,8 @@ internal sealed class TrackingHud : Grid
             material = frame.Material;
             Log.Write($"[HUD] Displaying {name.Text}, viewport={Bounds.Size}.");
         }
+        var mode = SteeringDrive.Status(frame.Gyro);
+        if (steering.Text != mode) steering.Text = mode;
         var info = frame.Info;
         if (status.Text != info.Status)
         {

@@ -84,7 +84,51 @@ Implementation choices for 4.1.1.97
 
 ## Pilot and grid authority
 
-Manual pilot rotation immediately overrides tracking. Resume only after a neutral interval and successful target validation. Translational input alone does not interrupt tracking. Allow at most one actively controlling Tracking Gyroscope per grid. Other designated gyroscopes remain on standby and issue no competing commands.
+### 0.0.6 independent steering
+
+- Steering starts off on every world load. Provide an independent **Enable Steering** terminal toggle and rebindable cockpit shortcut. Numpad 1 is assigned to RotateCameraDownLeft. Use Numpad Decimal by default and preserve Numpad 0 for ore selection. Show the steering state on the tracking HUD. Disarming preserves the ore. Selecting a target never enables steering.
+- Start with a diagnostic dry run. Calculate and log the same commands as powered operation, without applying them. Require an explicit choice for powered tests. Keep diagnostics optional and rate limited. Include error, correction axis, desired and actual angular velocity, manual override and release reason.
+- Align the mounted gyro forward axis to the acquired centre via the shortest practical arc. Preserve roll as far as possible, choose a deterministic perpendicular axis at opposition and damp existing angular motion. Use simulation time, available torque and inertia to accelerate and brake progressively. Limit the command to 10°/s and settle within 0.5° without hunting.
+- Only use native gyro physics and working gyro capacity. Never write a transform, body angular velocity or translational control. Never issue thrust. The designated powered gyro owns the request. Conventional gyros may contribute normally. Refuse ambiguous authority and never combine requests.
+- Read pilot input before automation. Any digital pitch, yaw or roll press accepted by native cockpit flight control switches steering Off on that tick, including yaw scaled to 0.015. Preserve the native input and seed the current heading before the native reticle update. Analog movements above the configured instantaneous threshold remain immediate. Accumulate smaller consistent cockpit movements over a short window, rejecting jitter and slow drift. Clear accumulated motion on free-look, focus loss, cockpit changes and steering transitions. Camera-only motion must never trigger takeover.
+- Keep the selected ore after takeover. Neutral input never rearms steering. Require a new explicit pilot engagement with valid authority and target. Translation alone has no effect. Suspend during selector use or input-exclusive UI. Closing UI cannot rearm disengaged steering.
+- Explicit steering Off, manual takeover and detector loss must release control without commanding a return to the pre-engagement heading. Preserve the first manual input, normal native damping and any natural coast. Preserve ore selection through these releases. Tracking Off remains a separate action.
+- During powered rotation the normal cockpit view must follow the craft, including with a non-forward gyro mount. Preserve intentional free look and native camera controls. Never force camera or ship transforms.
+- Require fresh engagement after loss or invalidation of the target, a material change, Tracking Off, unavailable detection, gyro power loss or removal, seat exit, grid or ownership change, failed access or authority checks, session end or controller error. Discard all pending commands on disengagement. Keep steering state out of saved games.
+
+#### Implementation choices for 4.1.1.97
+
+- The keyboard requires exactly one designated gyro on the occupied grid. The terminal identifies one by its session identity. A second request cannot replace an active controller. When armed, the controller takes HUD priority subject to its visibility toggle.
+- Revalidate the seat, owner, detector, material and deposit before issuing a single-use request for the same server scene and grid. Read pitch, yaw and both roll inputs from the cockpit handler. Default deadband is 0.02. Reject engagement while manual rotation is active. Never queue engagement for later neutral input.
+- Use the cross product of mounted forward and deposit direction. At opposition reuse the projected prior turn axis or mounted up. Limit acceleration to the smaller of 6°/s² and available torque divided by maximum principal inertia. Preserve existing spin about forward within the overall rate cap. Brake inside 0.5° and resume correction at 0.65° to avoid chatter. The HUD retains its original 0.5° threshold.
+- Both native jobs integrate at 60 Hz. Angular mode receives a grid-local rate in a by-value argument. From 0.0.6b, choose the solver before target mode queues an impulse. Only a fresh, exclusive live request for the piloted server grid can substitute the native angular solver. Keep that ownership even when settled or the solver removes a near-zero correction. A postfix cannot reliably cancel a deferred addition from the original solver.
+- Each validated update authorizes at most one computation. Off, manual rotation, interface suspension, target loss or invalid authority revoke pending work. Hand back to native controls without stale heading demand, deleting shared gyro data or writing body velocities. Dry run never intercepts the native solver or changes the pilot target. Verify handoff, settling and sleeping grids in game.
+
+#### 0.0.6b handoff investigation and proposed correction
+
+Build 0.0.6b still resumed after neutral input. The local archive for session 49852 is under `.local/handoff-006b-20261221-112602`.
+
+- **Ship.** At tick 337 of the manual test, ore error was 0.450° and angular speed was 0.011°/s. The grid turned less than 0.001° by tick 338. Speed reached 25.27°/s at 339 and 137.67°/s at 344. Pilot input was present, so the trace cannot assign that acceleration solely to the stored target.
+- **Native target.** At 337 the target already differed from the ship by 23.732°. It moved 0.907° by 338, when vanilla resumed with a 22.873° gap. The original solver ran through 399, ending within 0.002° of the moving target. The plugin leaves that target in place. There is no observed restore at release. Explicit Off was followed by ore error rising from about 0.45° to 10.36°. Detector loss disarmed at tick 75 with a 4.25° gap one tick earlier. Neither release captured the subsequent solver target. Returning to the exact initial heading remains unverified.
+- **View.** The forward-mounted axis projected at (1296.92, 607.75) at 11:20:37.717 and (959.98, 539.97) one second later in a 1920×1080 viewport. In target mode, CockpitInputHandlerComponent.ComputeReticlePositioning uses the cockpit-relative target to update first-person RotationData when IncrementRotationData is absent. FirstPersonCameraWithInputComponent.UpdateRelativeTransform consumes that rotation. This could counter-rotate the view. The projection alone cannot separate view rotation from client pose delay.
+
+#### 0.0.6c release implementation, offline verified
+
+Manual takeover disarms steering. Only a UI pause may resume after neutral input and revalidation. After live target control, seed TargetControlData.TargetOrientation once from the local grid attitude before ComputeReticlePositioning, following the native AddTargettingData convention. Let the original computation incorporate pilot input. Opening a terminal can precede detector loss, so start handoff on UI pause and avoid a second reset on subsequent Off. Camera diagnostics are read-only.
+
+The native initializer establishes how to seed attitude. It provides no dedicated release callback or scheduling guarantee. Run the vanilla solver with native damping immediately. On the same server grid, guard its by-value target argument until the refreshed target arrives. Before client processing use current server attitude for zero heading error. During delivery use the latest absolute native client output, never an accumulated delta. End substitution on matching delivery, seat or session teardown, or after 30 server updates. Expiry reports unconfirmed delivery. Verify timing and client pose offset in game.
+
+For validation, correlate client grid and seat pose, input target before and after reticle processing, camera mode, relative rotation and increments, rendered view, server grid pose and solver target across each release. A change in view relative to a correctly moving client seat would implicate camera state. A delayed client grid relative to the server would implicate pose propagation.
+
+#### 0.0.6e third-person follow
+
+The 0.0.6d manual and powered captures both used third-person mode 0, observing the seat with free-look off. Manual pitch and yaw move the cockpit reticle and roll changes its up direction. ComputeReticlePositioning converts the result back to the grid target. CameraSpringUpdate uses TargetOrientation multiplied by RelativeCockpitOrientation to aim toward the point at LastDistance. With an operable target and free-look off, the native spring interpolates 25% toward the requested orientation each update. During the powered turn the cockpit forward direction moved 7.91° while this follow direction stayed effectively fixed.
+
+Use the same client reticle input during verified live target ownership. Rotate the prior native target by the measured world rotation of the craft, current grid attitude times inverse previous grid attitude. This keeps the existing grid-relative offset. No ore direction, commanded rate or elapsed-time estimate drives the camera. Leave smoothing, camera pose, zoom and look offsets to SE2.
+
+Limit writes to the occupied grid and the observed seat in external third-person mode 0. Suspend writes while free-look is active or held. Discard the reference on controller exclusion, loss of authority or release. Check manual input first. The existing release seed and the first pilot delta must remain exclusive on takeover.
+
+TargetOrientation also feeds the native gyro solver and physics activation. Apply the follow update only under the exclusive live rate solver. Verify settling, sleep and release in game. Offline coverage cannot establish runtime scheduling.
 
 ## Persistence and failure handling
 
@@ -104,7 +148,7 @@ Follow [Documentation/Feasibility.md](Documentation/Feasibility.md). Its inspect
 
 ## Details still open
 
-Tune switching thresholds and neutral duration during validation. Separate smoothing beyond native physics, a dedicated forward-axis marker and any additional plugin-specific power requirement remain proposals.
+Tune target switching thresholds during validation. Separate smoothing beyond native physics, a dedicated forward-axis marker and any additional plugin-specific power requirement remain proposals.
 
 ## Design principles
 

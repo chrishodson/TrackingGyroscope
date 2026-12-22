@@ -11,6 +11,9 @@
   <ItemGroup>
     <Compile Include="../SE2TrackingGyroscope/Designations.cs" />
     <Compile Include="../SE2TrackingGyroscope/Alignment.cs" />
+    <Compile Include="../SE2TrackingGyroscope/Steering.cs" />
+    <Compile Include="../SE2TrackingGyroscope/CameraFollow.cs" />
+    <Compile Include="../SE2TrackingGyroscope/TraceWindow.cs" />
     <Compile Include="../SE2TrackingGyroscope/TargetFeedback.cs" />
     <Compile Include="../SE2TrackingGyroscope/AccessCheck.cs" />
     <Compile Include="../SE2TrackingGyroscope/TargetSelection.cs" />

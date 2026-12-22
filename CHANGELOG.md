@@ -2,6 +2,72 @@
 
 ## Unreleased
 
+## 0.0.6 — 2026-12-22
+
+Validated automatic rotation on retail Steam SE2 4.1.1.97 with build 0.0.6g. The local tag preserves the tested binary version in source. Steering starts Off. The default configuration and the restored deployment settings both select dry run.
+
+- Dry run left the native solver in control. Right Arrow disengaged immediately. A sustained mouse turn triggered on the fifth qualifying sample. Free-look alone left steering active across 154 held polls with no cockpit writes.
+- The powered Right Arrow test began at 19.86° from Copper. Update 2051 accepted 0.015 yaw and disengaged steering on the same tick. The mouse test began at 13.14°. Updates 2623–2627 accumulated five samples in 78 ms. Both tests cleared pending commands on disengagement, seeded the native target at the measured craft attitude and passed the pilot delta to native flight control. The player confirmed both handoffs visually. No snap-back, camera jump or automatic re-engagement was observed.
+- A separate explicit engagement held alignment for 151 captured settled ticks, ending at 0.453°. The native target solver stayed out of the controlled path. Decimal Off cleared the command and the handoff completed.
+- At world exit steering was Off, with no pending command or handoff. All 16 final Off frames showed camera follow inactive. The session cleanup path resets the follow state. Both HUD attachments detached with their parents cleared. One detector subscription was released. Both sessions ended with no subsequent plugin activity or plugin exception logged.
+- At 13:20:08 SE2 surfaced the startup warning through `DiagnosticReporter.ReportIfNeeded` during disposal as `FirstLogMessageException` with `LogWarning`. The message was "Warning: line 276: Blacklisted module detected: 0Harmony.dll (injected by Harmony)". The stack contained no plugin frames. Keep monitoring without suppression.
+
+### 0.0.6g — Cockpit takeover, offline verification
+
+- Detect digital pitch, yaw and roll at the native cockpit write. Keep immediate analog takeover above the existing deadband. Accumulate consistent smaller turns per axis over at most five client updates. Clear history on reversals, drift, gaps and context changes. Preserve the native handoff, explicit re-engagement, camera follow and Decimal Off.
+- Offline replay of 0.0.6f samples detected Right Arrow at update 19502 and the gradual mouse sweep at 1865. Free-look windows 8 and 9 stayed neutral. The camera offset tag can remain after the control is released, so the held flag takes precedence.
+- Debug and Release passed all eight compatibility checks on 4.1.1.97. All 305 offline checks passed. No deployment or powered test.
+
+### 0.0.6f — Cockpit input diagnostics, offline only
+
+- Subsequent runtime check with steering Off confirmed right yaw at 0.015, mouse yaw up to 0.0114 in the requested comparison, and camera-only movement with no cockpit write. The old 0.02 gate missed both flight inputs.
+
+- Added opt-in bounded action tracing for local cockpit rotation and third-person free-look, paired with the existing takeover decision, client control writes and native reticle results. Steering, 0.02 deadband, manual disengagement and camera follow remain unchanged.
+- Compared reticle-mode inputs offline. Full digital yaw produces 0.015. Small analog events can also stay under the per-sample gate. Live signal reliability is pending.
+- Debug and Release passed compatibility against 4.1.1.97 for eight features. All 288 offline checks passed. No deployment or game launch.
+
+### 0.0.6e — Third-person camera follow, offline only
+
+- The 0.0.6d trace confirmed Decimal Off cleared the command and the craft held its release heading. The third-person camera caught up only after the stationary native follow target was reset.
+- Advance the native reticle target by actual grid rotation during live exclusive control in external third-person mode 0. Preserve the local offset and native smoothing. Skip free-look and give the existing handoff priority. Decimal input, steering gains and solver routing are unchanged.
+- Debug and Release compiled without warnings or errors. All 278 offline checks passed including replay of the captured turn. Keen verified all seven features, 129 types and 224 members on 4.1.1.97. The Harmony probe generated the updated reticle hook. No deployment or launch.
+
+### 0.0.6d — Input and camera diagnostics, offline only
+
+- Archived the closed 0.0.6c session log and extracted Turn and Pose traces. Manual and detector releases worked in playtesting. The reported Decimal failure could not be attributed to a specific press. Rendered view lag was visible with matched client and server attitudes.
+- Added steering shortcut edge IDs, input and focus context, rejection reasons, command state and handoff correlation. Added bounded manual and powered camera samples on the same client update. No steering, handoff or camera behavior changes intended.
+- Debug and Release compiled with zero warnings or errors. All 265 offline checks passed. Keen verified seven features, 128 game types and 220 members against 4.1.1.97. Offline Harmony hook generation passed. No deployment or launch.
+
+### 0.0.6c — Steering release and view diagnostics, offline only
+
+- Manual rotation switches steering Off and retains the selected ore. Neutral input and detector recovery cannot rearm it. Reject a steering shortcut interrupted by manual rotation.
+- Seed the native target at current attitude on release and guard against stale delivery. Preserve native damping, gains and tolerance. Added bounded pose diagnostics without camera writes.
+- Debug and Release built cleanly. All 258 offline checks passed. Keen verified seven features on 4.1.1.97. Standalone Harmony generation passed for input, reticle, solver and application hooks. No deployment or powered test.
+
+### 0.0.6b — Runtime investigation, validation incomplete
+
+- Archived five session logs. Manual takeover returned control to the native solver with an existing heading mismatch. Detector loss disarmed steering. The reported snap-back and cockpit view behaviour remain unresolved.
+- Revised DESIGN.md to require explicit re-engagement after manual rotation, release without heading return and cockpit camera follow. No gameplay changes in this review.
+
+### 0.0.6b — Native target handoff, offline checks
+
+- Moved the choice of solver to the prefix of the grid-level ComputeTorqueTarget. A validated live request uses the native rate solver exclusively, even when settled. A dry run observes and passes through. Unrelated jobs cannot consume the request. Release or override revokes outstanding authorization. Gains, alignment tolerance, native application, pilot target and thrust controls are unchanged.
+- Retained bounded tracing and added nativeTargetRan to distinguish original solver execution from rate substitution. The before slot now precedes either computation.
+- Both builds completed without warnings or errors. All 227 checks passed, including the recorded IsZero inputs and modeled command buffer sequence at ticks 186–188. Keen's checker accepted all seven features on 4.1.1.97. Offline Harmony generation and prefix/postfix registration passed. Deployment and runtime validation remain pending.
+
+### 0.0.6a — Diagnostic capture
+
+- Added one bounded trace per steering engagement. Record the first tolerance entry and rebound, native target orientation, command disposition, computed impulses, application input and observed velocity change on matched server updates. No changes to gains, thresholds, solver selection or handoff.
+- Debug and test builds passed with no warnings or errors. All 204 offline checks passed. Keen's checker accepted all seven features on 4.1.1.97. Harmony generated replacements for both computation and both application jobs offline.
+- Captured 120 updates. Entry was tick 174, rebound tick 188. The native near-zero branch matched ticks 186 and 187. An addition queued by the original target solver while the component was absent could survive the subsequent rate solver removal. No application measurement was available on those two ticks. Archived the trace in the ignored project-local log `.local/Powered-0.0.6a-172152.log`.
+
+### 0.0.6 — Automatic rotation, powered test failed
+
+- Added independent, session-only steering via the designated gyro's terminal and Numpad Decimal. The initial mode is **DRY RUN** and starts disarmed. No pilot action in the game changes dry run to live.
+- Added a mounted-axis controller with torque and inertia limits, a 10°/s rate cap, progressive braking, manual override and explicit re-engagement after loss. Both native rotation modes use the angular-rate calculation. No thrust or transform writes.
+- Debug build and test build completed with zero warnings and errors. All 198 offline checks passed, including three torque-limited simulations. Keen's checker accepted all six features on 4.1.1.97 and confirmed 117 types and 192 members. Harmony generated replacements for UpdateControlData, ComputeTorqueAngular and ComputeTorqueTarget in an isolated offline probe.
+- Dry run passed, including zero command at 0.355° while stationary, manual roll override and explicit Off. Powered target mode reached 0.450° from 10.613° and rebounded to 11.279°. Pilot disabled steering at 17:11:24.657. The original one-second samples cannot establish the cause. Archived the powered plugin log locally under `.local/Powered-0.0.6-171005.log` with 25 command samples.
+
 ## 0.0.5 — 2026-12-18
 
 - Passed manual target feedback validation on retail Steam SE2 4.1.1.97. Tag v0.0.5 retains the tested 0.0.5a version and diagnostics. Flight remains manual.

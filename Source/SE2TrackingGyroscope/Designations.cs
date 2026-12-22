@@ -26,6 +26,7 @@ internal sealed class Designations<T> where T : class
         }
     }
 
+    public IEnumerable<KeyValuePair<T, Entry>> Designated => blocks.Where(x => x.Value.Designated);
     public long Revision { get; private set; }
     public IEnumerable<KeyValuePair<T, Entry>> Requested =>
         blocks.Where(x => x.Value.Designated && x.Value.Target.HasValue);
