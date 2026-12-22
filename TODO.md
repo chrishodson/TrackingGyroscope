@@ -59,6 +59,7 @@ Follow [ROADMAP.md](ROADMAP.md) for milestone order and priorities. This checkli
   - [ ] Retain camera checks for offset, zoom, free-look transitions and first-person exclusion. Cover UI suspension, target changes, detector and gyro power, access loss, removal, seat exit and unload under active control. No further powered tests are scheduled for 0.0.6.
 - [ ] **0.0.8** Implement multi-gyroscope coordination. Verify one controller per grid, standby behaviour and conventional torque contributions.
 - [ ] **0.0.9** Persist per-block preferences where feasible. Restore steering disarmed. Verify uncertain identities stay disarmed and vanilla saves remain untouched.
+  - [ ] Designate a gyro, exit the game, then relaunch and reload the same world. Verify that the same gyro retains its designation when its block identity can be reliably confirmed. Steering must start **Off** and require explicit engagement.
 - [ ] **0.1.0** Complete and validate the playable single-player ore-tracking prototype using a designated vanilla gyroscope.
 
 ## After v0.1.0
