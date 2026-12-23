@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+## 0.0.7 — 2026-12-22
+
+Validated build 0.0.7b on retail Steam SE2 4.1.1.97. The tag preserves the tested build identifier. Steering starts Off and dry run remains the launch default.
+
+- Copper alignment began at 38.797°. The controller settled at 0.069630° on tick 403 after 250 ms of qualification. The HUD displayed Aligned. Error reached 0.065718° five seconds later and 0.061801° before UI pause. No renewed aiming correction occurred during 874 settled samples. Absolute roll stayed below 0.000003°/s during the hold.
+- All 220 observed plugin applications matched the native angular consumer, grid, tick and recorded impulse. The bounded trace began at tick 187. Tick 407 still showed the previous slot with no application sample, followed by an absent slot. The trace does not establish an application on that tick.
+- The flight hold never drifted to 0.5°. Offline tests confirmed hold at 0.49°, renewed correction at exactly 0.50° and only one restart during alternating boundary samples at 30, 60 and 120 Hz. Three closed-loop simulations recovered from 0.51° with final errors of 0.0599° to 0.0716°.
+- After UI pause and revalidation, Decimal Off cleared the pending command and seeded the solver at the current attitude. The handoff finished by key release. The pilot reported no roll or snap-back. All 43 captured Off frames showed camera follow inactive. The unload path resets follow state and clears seat bindings. This run exited with steering already Off.
+- One HUD attachment detached with its parent cleared. One detector subscription was released and session cleanup completed at 16:48:27.981. No later plugin activity or plugin exception was logged.
+- After application loop exit, SE2 reported `FirstLogMessageException` for the startup warning `Blacklisted module detected: 0Harmony.dll (injected by Harmony)`. The stack identifies module detection and shutdown reporting. The game's reporter logged a successful send and exited with code 0. Continue monitoring without suppression.
+
+### 0.0.7b — Matched angular impulse application
+
+- In 0.0.7a the first live turn settled at 0.072° but retained roll. Error drifted to 0.305° before Off. The 222 measured applications were consistent with the target consumer blending the inertia response toward the impulse direction. The turn did not reach the 0.5° recovery boundary after settling.
+- Route the piloted grid's live target-mode rate solve through SE2's angular impulse consumer. Check scene, server update and live component identity. Cancel outstanding commands on release. Keep the existing torque limits, damping, roll input, camera and heading handoff.
+- SE2 4.1.1.97 passed Debug and rebuilt Release compatibility for all eight features. Harmony generated the combined hooks offline. All 358 offline checks passed, including the installed angular consumer with asymmetric inertia and existing roll.
+
+### 0.0.7a — Alignment stability, offline verification
+
+- The 0.0.7 powered trace showed status changes around 0.5°. The per-tick capture ended before the repeated crossings.
+- Aim at zero with velocity-dependent braking. Require 250 ms continuously below 0.25° at low swing rate, then hold until 0.5°. Powered cockpit and terminal indicators use the same settled state. Extend the bounded trace to record qualification, hold and renewed correction.
+- Both builds passed compatibility against 4.1.1.97. All 341 checks passed. Flight testing identified the residual roll addressed in 0.0.7b.
+
+### 0.0.7 — Automatic rotation refinements, offline verification
+
+- Added angular-mode cockpit sampling and extended coherent mouse detection to six updates. Digital takeover remains immediate. At 60 Hz, sustained 0.0114 yaw triggers on sample two and 0.0036 on sample six.
+- Reserve two simulation steps of measured closing travel when braking. Correct drift from 0.5° to below 0.65° after 250 ms outside tolerance. Larger errors resume correction immediately.
+- Reject stale pending commands before renewal and reject an empty cockpit selection. Use the current-heading handoff on gyro power loss while control is authorized.
+- Debug and Release passed all eight compatibility checks on retail 4.1.1.97. All 324 offline checks passed. The alignment thresholds were subsequently revised in 0.0.7a.
+
 ## 0.0.6 — 2026-12-22
 
 Validated automatic rotation on retail Steam SE2 4.1.1.97 with build 0.0.6g. The local tag preserves the tested binary version in source. Steering starts Off. The default configuration and the restored deployment settings both select dry run.

@@ -2,12 +2,58 @@ using Keen.VRage.Library.Mathematics;
 
 namespace SE2TrackingGyroscope;
 
+internal enum ImpulseRoute { Vanilla, Angular, Discard }
+
+// One server update contains one scene tick. A cancelled solve must still be
+// recognized until its application job runs, or vanilla would apply it instead.
+internal sealed class ImpulseWindow<TScene, TGrid> where TScene : class where TGrid : struct
+{
+    internal TScene? World { get; private set; }
+    internal TGrid Grid { get; private set; }
+    internal bool Pending { get; private set; }
+    private bool cancelled;
+
+    internal void Begin(TScene world)
+    {
+        End();
+        World = world;
+    }
+
+    internal bool CanSolve(TScene? world) => World != null && ReferenceEquals(world, World) && !Pending;
+
+    internal static bool SameStorage<T>(in T current, in T argument) where T : unmanaged =>
+        !System.Runtime.CompilerServices.Unsafe.IsNullRef(in current) &&
+        System.Runtime.CompilerServices.Unsafe.AreSame(in current, in argument);
+
+    internal void Queue(TGrid grid)
+    {
+        Grid = grid;
+        Pending = true;
+    }
+
+    internal void Cancel() => cancelled |= Pending;
+
+    internal ImpulseRoute Consume(bool exactGrid, bool authorized)
+    {
+        if (!Pending || !exactGrid) return ImpulseRoute.Vanilla;
+        Pending = false;
+        return authorized && !cancelled ? ImpulseRoute.Angular : ImpulseRoute.Discard;
+    }
+
+    internal void End()
+    {
+        World = null;
+        Grid = default;
+        Pending = cancelled = false;
+    }
+}
+
 internal enum PilotDecision { None, Digital, Immediate, Accumulated }
 
 // Samples are native cockpit inputs, never a grid rotation or camera delta.
 internal sealed class PilotIntent
 {
-    internal const int Window = 5;
+    internal const int Window = 6;
     private const double NoiseFloor = .002, MinimumTravel = .020;
     private readonly Axis pitch = new(), yaw = new();
     private long lastTick = -1;
@@ -51,8 +97,8 @@ internal sealed class PilotIntent
         lastTick = -1;
     }
 
-    public PilotDecision Evaluate(long tick, bool reticle, bool digitalLook, bool freeLook,
-        bool focused, double p, double y, double left, double right, double deadband)
+    public PilotDecision Evaluate(long tick, bool consumer, bool digitalLook, bool freeLook,
+        bool focused, double p, double y, double left, double right, double deadband, double scale = 1)
     {
         // Roll buttons retain their native values. Pitch/yaw have separate
         // directional fields because their combined output may cancel or scale.
@@ -63,14 +109,16 @@ internal sealed class PilotIntent
         }
         if (freeLook || !focused) Reset();
         if (freeLook) return PilotDecision.None;
+        p *= scale;
+        y *= scale;
         if (SteeringGate.Pilot(p,y,left,right,deadband))
         {
             Reset();
             return PilotDecision.Immediate;
         }
-        // Only the native reticle consumer integrates motion. Dispatch may
+        // Only the native rotation consumer integrates motion. Dispatch may
         // update more than once per tick or repeat a held value without events.
-        if (!reticle || !focused || tick == lastTick) return PilotDecision.None;
+        if (!consumer || !focused || tick == lastTick) return PilotDecision.None;
         if (tick != lastTick + 1) Reset();
         lastTick = tick;
         bool pitchMoved = pitch.Push(p);
@@ -88,10 +136,24 @@ internal sealed class RateController
     internal const double MaxRate = 10 * Rad;
     internal const double MaxAccel = 6 * Rad;
     private bool settled;
+    internal const double EntryDegrees = .25, ExitDegrees = .5, HoldSeconds = .25;
+    private const double MaxEntrySwing = .25 * Rad;
+    internal double QualifiedSeconds { get; private set; }
+    internal double SwingRate { get; private set; }
+    internal double CorrectionRate { get; private set; }
+    internal void MissedSample()
+    {
+        if (!settled) QualifiedSeconds = 0;
+    }
     internal bool Settled => settled;
     private Vector3D priorAxis;
 
-    public void Reset() { settled = false; priorAxis = default; }
+    public void Reset()
+    {
+        settled = false;
+        QualifiedSeconds = SwingRate = CorrectionRate = 0;
+        priorAxis = default;
+    }
 
     internal RotationPlan? Step(Vector3D origin, Vector3D forward, Vector3D up, Vector3D? target,
         Vector3D velocity, double acceleration, double dt)
@@ -99,7 +161,10 @@ internal sealed class RateController
         var measure = Alignment.Measure(origin, forward, target);
         if (measure is not { } aim || !(dt > 0 && dt <= .1) ||
             !double.IsFinite(velocity.Length()) || !double.IsFinite(acceleration) || acceleration <= 0)
+        {
+            Reset();
             return null;
+        }
 
         var f = forward / forward.Length();
         var axis = Vector3D.Cross(f, aim.Direction);
@@ -117,15 +182,26 @@ internal sealed class RateController
         else axis = default;
         if (aim.Degrees > 1) priorAxis = axis;
 
-        settled = aim.Degrees < AlignmentLimits.Default.Aligned || (settled && aim.Degrees < .65);
         double a = Math.Min(MaxAccel, acceleration);
-        double remaining = Math.Max(0, (aim.Degrees - .20) * Rad);
-        // Reserve stopping distance for the native torque controller and one tick of delay.
-        double speed = settled ? 0 : Math.Min(MaxRate, Math.Min(2.2 * remaining,
-            Math.Max(0, Math.Sqrt(1.2 * a * remaining) - a * dt)));
         var spin = f * Vector3D.Dot(velocity, f);
         var swing = velocity - spin;
-        var delta = axis * speed - swing;
+        SwingRate = swing.Length();
+        if (settled && aim.Degrees >= ExitDegrees) settled = false;
+        if (!settled)
+        {
+            double stoppingTravel = SwingRate * (2 * dt + SwingRate / (2 * a));
+            bool qualifies = aim.Degrees < EntryDegrees && SwingRate <= MaxEntrySwing &&
+                stoppingTravel < (ExitDegrees - aim.Degrees) * Rad;
+            QualifiedSeconds = qualifies ? QualifiedSeconds + dt : 0;
+            settled = QualifiedSeconds + 1e-9 >= HoldSeconds;
+        }
+        // Budget two simulation steps of travel toward the target before braking.
+        // Roll and motion away from the target do not spend this distance.
+        double closing = Math.Max(0, Vector3D.Dot(velocity, axis));
+        double remaining = Math.Max(0, aim.Degrees * Rad - 2 * dt * closing);
+        CorrectionRate = settled ? 0 : Math.Min(MaxRate, Math.Min(2.2 * remaining,
+            Math.Sqrt(1.2 * a * remaining)));
+        var delta = axis * CorrectionRate - swing;
         double step = a * dt;
         if (delta.Length() > step) delta *= step / delta.Length();
         var command = velocity + delta;
@@ -157,7 +233,7 @@ internal sealed class AttitudeHandoff
     public static bool Allows(string reason) =>
         reason is "Pilot disabled" or "Manual takeover" or "UI pause"
             or "Detector or target lost" or "No valid target" or "No selected target"
-            or "Target changed" or "Selection changed" or "Gyro removed or tracking off";
+        or "Target changed" or "Selection changed" or "Gyro removed or tracking off" or "Gyro offline";
 
     public Quaternion Seed(Quaternion current)
     {
@@ -196,6 +272,8 @@ internal sealed class AttitudeHandoff
 
 internal static class SteeringSafety
 {
+    internal static bool Expired(long now, long issuedAt) => now < issuedAt || now - issuedAt > 150;
+
     internal static bool Working(bool disabled, bool? functional, double torque) =>
         !disabled && functional != false && double.IsFinite(torque) && torque > 0;
 

@@ -130,7 +130,8 @@ internal sealed partial class OreDetection
         var pose = MountedPose.From(s.Gyro.Data.Get<RelativeTransform>(), grid);
         var forward = (Vector3D)pose.Forward;
         var basis = CockpitBasis.From(s.Seat.Data.Get<RelativeTransform>(), grid);
-        Hooks.Publish(ore, forward, TargetFeedback.Resolve(s.Entry.Signal, pose.Position, forward, s.Entry.Centre),
+        Hooks.Publish(ore, forward, TargetFeedback.Resolve(s.Entry.Signal, pose.Position, forward, s.Entry.Centre,
+            SteeringDrive.PoweredAlignment(s.Entry.Id)),
             s.Entry.Id, s.Seat.AABB.Min, basis);
     }
 }

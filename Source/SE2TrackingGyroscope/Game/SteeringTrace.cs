@@ -16,8 +16,8 @@ internal static partial class SteeringDrive
     // All mutable capture state is protected by Sync. No engine handles in exported rows.
     private struct TraceRow
     {
-        internal string? Mode, Outcome, Release;
-        internal double? Error;
+        internal string? Mode, Outcome, Release, Consumer;
+        internal double? Error, QualifiedMs, SwingDeg, CorrectionDeg;
         internal bool? Settled, NativeTargetRan;
         internal Quaternion? Pose, TargetInput, TargetBefore, TargetAfter;
         internal Vector3? Actual, Before, After, ApplyInput, ApplyVelocity, Delta;
@@ -124,6 +124,9 @@ internal static partial class SteeringDrive
         if (capture == null || row.Mode == null) return;
         row.Error = plan.Error;
         row.Settled = plan.Settled;
+        row.QualifiedMs = Rates.QualifiedSeconds * 1000;
+        row.SwingDeg = Rates.SwingRate / RateController.Rad;
+        row.CorrectionDeg = Rates.CorrectionRate / RateController.Rad;
         row.Axis = plan.Axis;
         row.Desired = plan.Desired;
         row.Outcome = Options.DryRun ? "skipped:dry run" : "skipped:write gate closed";
@@ -193,6 +196,7 @@ internal static partial class SteeringDrive
     {
         lock (Sync)
         {
+            Impulses.End();
             if (Return.Pending && --deliveryTicks <= 0) HandoffPending();
             FinishRow(null);
             EndPoseTick();
@@ -209,7 +213,7 @@ internal static partial class SteeringDrive
             row.Outcome ??= release == null ? $"skipped:no matching job ({Gate.Phase})" : "released";
             if (row.At == 0) row.At = Environment.TickCount64;
             var window = capture;
-            window.Push(row, row.Error, release != null);
+            window.Push(row, row.Error, release != null, row.Settled);
             massKey = 0;
             row = default;
             if (!window.Done) return;
@@ -227,19 +231,20 @@ internal static partial class SteeringDrive
         try
         {
             string tag = $"[Turn {id}]";
-            Log.Write($"{tag} gyro=#{owner} {Mode} entry={window.Entry} rebound={window.Rebound} " +
+            Log.Write($"{tag} gyro=#{owner} {Mode} entry={window.Entry} settledAt={window.SettledAt} renewed={window.Rebound} " +
                 "server updates, rates and applied delta in world rad/s, computed impulses and apply input grid-local, ?=unobserved");
             foreach (var (tick, r) in window.Rows())
             {
                 string SlotValue(bool observed, Vector3? value) =>
                     !observed ? "?" : value?.ToString() ?? "absent";
                 Log.Write($"{tag} tick={tick} ms={r.At} mode={r.Mode ?? "?"} errorDeg={r.Error?.ToString("F6") ?? "?"} " +
-                    $"settled={r.Settled?.ToString() ?? "?"} nativeTargetRan={r.NativeTargetRan?.ToString() ?? "?"} command={r.Outcome} release={r.Release ?? "none"} " +
+                    $"settled={r.Settled?.ToString() ?? "?"} qualifiedMs={r.QualifiedMs:F2} swingDegPerSec={r.SwingDeg:F6} correctionGoalDegPerSec={r.CorrectionDeg:F6} " +
+                    $"nativeTargetRan={r.NativeTargetRan?.ToString() ?? "?"} command={r.Outcome} release={r.Release ?? "none"} " +
                     $"actual={r.Actual?.ToString() ?? "?"} desired={r.Desired?.ToString() ?? "?"} axis={r.Axis?.ToString() ?? "?"} " +
                     $"gridQ={r.Pose?.ToString() ?? "?"} nativeInputQ={r.TargetInput?.ToString() ?? "?"} " +
                     $"targetBeforeQ={r.TargetBefore?.ToString() ?? "?"} targetAfterQ={r.TargetAfter?.ToString() ?? "?"} " +
                     $"computedBefore={SlotValue(r.Computed,r.Before)} computedAfter={SlotValue(r.Finished,r.After)} " +
-                    $"applyInput={SlotValue(r.ApplyEntered,r.ApplyInput)} appliedDeltaOmega={r.Delta?.ToString() ?? "?"}");
+                    $"consumer={r.Consumer ?? "?"} applyInput={SlotValue(r.ApplyEntered,r.ApplyInput)} appliedDeltaOmega={r.Delta?.ToString() ?? "?"}");
             }
         }
         catch (Exception e) { Log.Write($"[Turn {id}] export failed: {e.GetType().Name}"); }

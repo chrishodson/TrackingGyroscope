@@ -100,7 +100,7 @@ Implementation choices for 4.1.1.97
 
 - The keyboard requires exactly one designated gyro on the occupied grid. The terminal identifies one by its session identity. A second request cannot replace an active controller. When armed, the controller takes HUD priority subject to its visibility toggle.
 - Revalidate the seat, owner, detector, material and deposit before issuing a single-use request for the same server scene and grid. Read pitch, yaw and both roll inputs from the cockpit handler. Default deadband is 0.02. Reject engagement while manual rotation is active. Never queue engagement for later neutral input.
-- Use the cross product of mounted forward and deposit direction. At opposition reuse the projected prior turn axis or mounted up. Limit acceleration to the smaller of 6°/s² and available torque divided by maximum principal inertia. Preserve existing spin about forward within the overall rate cap. Brake inside 0.5° and resume correction at 0.65° to avoid chatter. The HUD retains its original 0.5° threshold.
+- Use the cross product of mounted forward and deposit direction. At opposition reuse the projected prior turn axis or mounted up. Limit acceleration to the smaller of 6°/s² and available torque divided by maximum principal inertia. Preserve existing spin about forward within the overall rate cap. Use the controller's settled state for the powered Aligned indicator.
 - Both native jobs integrate at 60 Hz. Angular mode receives a grid-local rate in a by-value argument. From 0.0.6b, choose the solver before target mode queues an impulse. Only a fresh, exclusive live request for the piloted server grid can substitute the native angular solver. Keep that ownership even when settled or the solver removes a near-zero correction. A postfix cannot reliably cancel a deferred addition from the original solver.
 - Each validated update authorizes at most one computation. Off, manual rotation, interface suspension, target loss or invalid authority revoke pending work. Hand back to native controls without stale heading demand, deleting shared gyro data or writing body velocities. Dry run never intercepts the native solver or changes the pilot target. Verify handoff, settling and sleeping grids in game.
 
@@ -129,6 +129,22 @@ Use the same client reticle input during verified live target ownership. Rotate 
 Limit writes to the occupied grid and the observed seat in external third-person mode 0. Suspend writes while free-look is active or held. Discard the reference on controller exclusion, loss of authority or release. Check manual input first. The existing release seed and the first pilot delta must remain exclusive on takeover.
 
 TargetOrientation also feeds the native gyro solver and physics activation. Apply the follow update only under the exclusive live rate solver. Verify settling, sleep and release in game. Offline coverage cannot establish runtime scheduling.
+
+### 0.0.7 steering refinements
+
+Use the native cockpit consumer for each rotation mode. Compare angular input in the same sensitivity units as target mode using the cockpit definition. Count each update once. Preserve the immediate digital and large-turn paths. A sixth consecutive sample lets slower coherent turns cross the existing travel threshold. Keep explicit re-engagement and reset accumulated motion when input context changes.
+
+Reserve braking distance for measured closing speed and simulation delay. Reduce swing while retaining axial roll. Revoke stale commands and require fresh validation before leaving a UI pause. Preserve the current-heading handoff when an otherwise authorized gyro loses power.
+
+### 0.0.7a alignment stability
+
+Aim at 0° with velocity-dependent braking. Require 250 ms continuously below 0.25° with low swing speed before settling. Initially limit swing to 0.25°/s and require enough braking authority to stop within the remaining margin to 0.5°. Roll about the mounting axis does not change aim. Once settled, damp swing and resume correction at 0.5°. A fresh qualifying interval is required to settle again. Passive feedback retains the original geometric classification.
+
+### 0.0.7b matched angular application
+
+Pair `ComputeTorqueAngular` with `ApplyAngularImpulseAngular`. In target mode, SE2 otherwise blends the inverse-inertia response toward the impulse direction, which can introduce roll on an asymmetric craft. Preserve existing spin and native damping. Never zero the axial impulse component, since the inertia tensor may require it for a pure swing.
+
+Limit redirection to the server update that produced the authorized live solve. The application job has no grid ID. Match its mass and transform references to the designated grid's current component storage in the solving scene. Leave unrelated jobs and dry runs on their native paths. Discard a matched correction revoked before application. Expire unused authorization at the tick boundary, including when the solver removed the slot.
 
 ## Persistence and failure handling
 

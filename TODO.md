@@ -4,7 +4,7 @@ Follow [ROADMAP.md](ROADMAP.md) for milestone order and priorities. This checkli
 
 ## Verified milestones
 
-0.0.1 through 0.0.6 passed runtime validation. Follow [DESIGN.md](DESIGN.md) and the [feasibility report](Documentation/Feasibility.md). A milestone does not grant permission to download, install, write outside the project or launch the game.
+0.0.1 through 0.0.7 passed runtime validation. Follow [DESIGN.md](DESIGN.md) and the [feasibility report](Documentation/Feasibility.md). A milestone does not grant permission to download, install, write outside the project or launch the game.
 
 - [x] **0.0.1** Compile and load an empty plugin. Verify loading in the log.
   - [x] Scaffold, compile, deploy locally and pass Keen's offline compatibility checks against 4.1.1.97.
@@ -52,11 +52,21 @@ Follow [ROADMAP.md](ROADMAP.md) for milestone order and priorities. This checkli
   - [x] Passed 305 offline checks and both compatibility builds. Verified dry-run input and camera-only free-look. Powered yaw takeover passed on the input tick and on the fifth mouse sample. Both preserved the pilot delta and remained Off until explicit engagement. Third-person follow and current-heading release passed visual review.
   - [x] Verified Decimal Off, camera follow inactive, two balanced HUD attachments, one balanced detector subscription, session cleanup and shutdown. Dry run remains the launch default.
 
+- [x] **0.0.7 — Steering refinements** validated on 0.0.7b, 2026-12-22.
+  - [x] Verify 0.0.7a zero-angle aiming, timed low-rate entry, hysteresis, drift recovery, powered feedback and trace bounds offline.
+  - [x] Verify 0.0.7b angular solver and consumer pairing offline, including asymmetric inertia, retained roll, grid identity, cancellation and tick expiry.
+  - [x] Pass 358 offline checks. Verify renewed correction at exactly 0.5° and closed-loop reacquisition from 0.51°. The flight hold stayed below 0.07° and did not exercise drift recovery.
+  - [x] Confirm 220 matched applications, stable Aligned feedback, negligible hold roll, Decimal Off, current-heading release, inactive camera follow, balanced HUD and detector cleanup, and shutdown review.
+  - [x] Build both configurations, verify native hook generation and pass 324 offline checks. Cover slow yaw, angular input scaling, drift rejection, predictive braking, tolerance excursions at 30/60/120 Hz, stale command timing and gyro power-loss handoff.
+
+## Follow-up flight regression checks
+
+  - [ ] After approval, verify live drift recovery at 0.5°, Aligned feedback on reacquisition and manual roll takeover. Retain both rotation modes, digital takeover, small turns, translation alone, target loss, UI pause and explicit re-engagement in the test plan.
+  - [ ] Retain broader regression coverage for angular mode, three mounts, display status, explicit controller selection, ore selection without engagement, pitch and roll takeover, low-level drift, braking, sleeping grids, roll preservation and absence of thrust.
+  - [ ] Retain camera checks for offset, zoom, free-look transitions and first-person exclusion. Cover UI suspension, target changes, detector and gyro power, access loss, removal, seat exit and unload under active control.
+
 ## Path to v0.1.0
 
-- [ ] **0.0.7** Refine manual takeover, braking, alignment stability and failure handling. Test immediate release, explicit re-engagement, revalidation, target loss and translation-only input.
-  - [ ] Retain broader regression coverage for angular mode, three mounts, display status, explicit controller selection, ore selection without engagement, pitch and roll takeover, low-level drift, braking, sleeping grids, roll preservation and absence of thrust.
-  - [ ] Retain camera checks for offset, zoom, free-look transitions and first-person exclusion. Cover UI suspension, target changes, detector and gyro power, access loss, removal, seat exit and unload under active control. No further powered tests are scheduled for 0.0.6.
 - [ ] **0.0.8** Implement multi-gyroscope coordination. Verify one controller per grid, standby behaviour and conventional torque contributions.
 - [ ] **0.0.9** Persist per-block preferences where feasible. Restore steering disarmed. Verify uncertain identities stay disarmed and vanilla saves remain untouched.
   - [ ] Designate a gyro, exit the game, then relaunch and reload the same world. Verify that the same gyro retains its designation when its block identity can be reliably confirmed. Steering must start **Off** and require explicit engagement.
@@ -104,7 +114,7 @@ The overall 0.0.5 HUD design was accepted in initial playtesting. Keep the mount
 - [ ] Reduce overlap between off-screen axis and target indicators while preserving their bearings.
 - [ ] Hide technical diagnostics from the player by default. Provide an opt-in debug mode for raw coordinates, mounted and world vectors, internal IDs and other test-only information. Keep block identification, ore selection, status and actionable errors visible during normal play. Preserve current diagnostics until this work is scheduled.
 - [ ] Check placement alongside native instruments and include counters and detailed logging in debug mode.
-- [ ] Investigate the recurring Harmony blacklist warning at shutdown. No plugin failure was identified through v0.0.6. Continue monitoring without suppression.
+- [ ] Investigate the recurring Harmony blacklist warning at shutdown. No plugin failure was identified through v0.0.7. Continue monitoring without suppression.
 
 ### Ore targeting accuracy
 

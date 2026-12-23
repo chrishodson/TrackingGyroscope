@@ -4,6 +4,7 @@
     <OutputType>Exe</OutputType>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
     <EnableSourceLink>false</EnableSourceLink>
   </PropertyGroup>
@@ -21,7 +22,7 @@
     <Compile Include="../SE2TrackingGyroscope/WheelScreen.cs" />
     <Compile Include="../SE2TrackingGyroscope/Game/MountedPose.cs" />
     <Compile Include="../SE2TrackingGyroscope/Game/OrientationTrace.cs" />
-    <Reference Include="VRage.Core;VRage.Library">
+    <Reference Include="VRage.Core;VRage.Library;VRage.DCS;VRage.Physics">
       <HintPath>$(Game2Dir)\%(Identity).dll</HintPath>
       <Private>false</Private>
     </Reference>

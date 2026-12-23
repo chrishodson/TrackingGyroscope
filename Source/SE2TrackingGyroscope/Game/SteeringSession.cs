@@ -163,7 +163,12 @@ internal sealed partial class OreDetection
         if (!selected.HasValue)
         {
             // A keyboard request must identify exactly one designated block, even if another is Off.
-            var grid = stations.Values.FirstOrDefault().Grid;
+            if (stations.Count == 0)
+            {
+                SteeringDrive.Reject("No eligible seated gyro");
+                return;
+            }
+            var grid = stations.Values.First().Grid;
             var ids = state.Designated.Where(x => grid != null &&
                 x.Key.TryGet<CubeBlockComponent>()?.Grid == grid).Take(2).ToArray();
             if (ids.Length != 1)

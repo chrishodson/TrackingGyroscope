@@ -1,4 +1,4 @@
-# Tracking Gyroscope 0.0.6g
+# Tracking Gyroscope 0.0.7b
 
 ## Cockpit input comparison
 
@@ -10,7 +10,7 @@ For a future approved diagnostic launch, use local `steering.json` with `{"DryRu
 | Small deliberate horizontal mouse sweep, free-look off | Analog dispatch followed by cockpit write. At default sensitivity, 19 counts yield 0.0114 yaw. | Accumulated on the second consecutive 0.0114 sample. A single 34-count sample yields 0.0204 and triggers Immediate. |
 | Repeat the sweep with free-look held and no flight input | Expect freeLookDelta, no corresponding cockpit write and neutral processed axes at the next poll. Check both tag and held state. | Camera movement alone should never trigger takeover. |
 
-The cockpit write exposes separate digital look and roll fields. Detection runs independently of optional tracing. The analog instantaneous threshold defaults to 0.02. For smaller turns, each pitch or yaw axis must reach 0.020 total travel in two to five consecutive client reticle samples. Reversals and values below 0.002 clear that axis. Held values count once per update. At 60 Hz, the second sample arrives about 17 ms after the first, the fifth about 67 ms after the first. Physical input can wait up to another update for sampling. Very slow deliberate turns may be filtered, and sufficiently strong coherent drift can resemble deliberate motion.
+The cockpit write exposes separate digital look and roll fields. Detection runs independently of optional tracing. The analog instantaneous threshold defaults to 0.02. For smaller turns, either pitch or yaw must reach 0.020 total travel in two to six consecutive client updates. The angular controller scales its input into target-mode units for this decision using the native coefficients. Reversals and values below 0.002 clear that axis. Held values count once per update. At 60 Hz, the second sample arrives about 17 ms after the first and the sixth about 83 ms after the first. Very slow deliberate turns may be filtered, and sufficiently strong coherent drift can resemble deliberate motion.
 
 Free-look, focus loss, seat changes, missing updates and steering transitions reset accumulated travel. The held flag takes precedence over a lingering camera offset. After takeover the existing current-heading handoff passes native pilot input through once. Re-engagement must be explicit.
 
@@ -32,7 +32,9 @@ Each frame number counts eligible client updates. Compare controller, compositio
 
 ## Temporary steering trace
 
-With diagnostics enabled, look for `[Turn n]` in the plugin log. The trace starts at the first eligible command per engagement. Its tick index counts server updates. The capture retains 45 preceding updates, the first error below 0.5°, the first subsequent error at or above 0.5° and 60 more updates. It closes on release or after 150 updates without rebound following entry. At most 256 rows are exported. The header records both crossing indexes. A release after capture completion still appears in the ordinary steering log.
+For a powered target-mode turn, check `consumer=angular` on matched application rows. Compare the axial component of actual and desired angular velocity with the observed change during braking. A cancelled solve must not apply. A missing application sample (`?`) can occur after a zero solve. Do not infer zero torque from missing data.
+
+With diagnostics enabled, look for `[Turn n]` in the plugin log. The trace retains 180 updates before the first error below 0.25°, up to 1,200 updates for qualification and hold, and 180 updates after the first renewed correction at 0.5°. Release closes the window early. Each engagement exports at most 1,561 rows. Compare `qualifiedMs`, `swingDegPerSec`, `settled` and `correctionGoalDegPerSec` with the resulting rate command and observed angular velocity. The powered indicator turns green after 250 ms below 0.25° with swing at most 0.25°/s and sufficient braking margin. It clears at 0.5°.
 
 Read each row using its tick and monotonic millisecond stamp. Log line timestamps reflect deferred export. World angular velocities are in rad/s. The target path records grid orientation, the solver's native target argument and the stored target before and after computation. Angular mode has no native target quaternion.
 
@@ -105,7 +107,7 @@ save you care about first.
 
 ## 0.0.3 wheel regression checklist
 
-1. Check version 0.0.6g, all eight features ON, both sessions and no new plugin errors.
+1. Check version 0.0.7b, all eight features ON, both sessions and no new plugin errors.
 2. Without a detector, verify 14 equal slices, native icons and localized names for Iron, Nickel, Cobalt, Copper, Gold, Silver, Platinum, Uranium, Titanium, Chromium, Lead, Magnesium, Silicon and Ice. Confirm hover and current markers.
 3. Try both input modes. Test Escape, empty release, explicit Off and focus loss. Confirm cancellation preserves the prior choice and cursor mode returns to normal.
 4. Designate two gyros. Check cockpit access requires choosing one. Change one preference and verify the other is unaffected. Replace a block and confirm the replacement starts empty.

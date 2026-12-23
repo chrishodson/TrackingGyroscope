@@ -212,7 +212,7 @@ internal static partial class Hooks
             catch (Exception ex) { SteeringDrive.Fault(ex); }
         }
         var info = TargetFeedback.Resolve(live.On ? entry.Signal : SignalState.Unavailable,
-            pose.Position, (Vector3D)pose.Forward, entry.Centre);
+            pose.Position, (Vector3D)pose.Forward, entry.Centre, SteeringDrive.PoweredAlignment(entry.Id));
         return new(entry.Id, entry.Designated, $"{cell.X}, {cell.Y}, {cell.Z}", pose.Position,
             pose.Forward, pose.Mount, entry.Target, info, entry.ShowHud, live.On ? entry.Coverage : "",
             SteeringDrive.Status(entry.Id), SteeringDrive.Owner == entry.Id);

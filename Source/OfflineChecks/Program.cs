@@ -15,6 +15,8 @@ AssemblyLoadContext.Default.Resolving += (context, name) =>
 };
 CheckPoses();
 CheckSteering();
+CheckImpulseOwnership();
+NativeImpulseChecks.Run(game, Check);
 CheckPilotTrace();
 CheckPilotIntent();
 CheckTargetHandoff();
@@ -141,6 +143,9 @@ static void CheckTargetHandoff()
     };
     var gate = Ready();
     var controller = new RateController();
+    for (int i=0; i<15; i++)
+        controller.Step(default,new(0,0,-1),new(0,1,0),new(0,0,-1),default,1,dt);
+    Check(controller.Settled, "Qualify hold before replaying the historical near-zero handoff");
     bool oldSlot = true, slot = true;
     foreach (var s in samples)
     {
@@ -150,8 +155,9 @@ static void CheckTargetHandoff()
         double angle = s.Error * RateController.Rad;
         var plan = controller.Step(default, new(0,0,-1), new(0,1,0),
             new(Math.Sin(angle),0,-Math.Cos(angle)), default, 1, dt);
-        Check(plan is { Settled: true } && plan.Value.Desired.Length() == 0,
-            $"Settled hysteresis retained at {s.Error} degrees for a stationary mount");
+        bool retained = s.Error < .5;
+        Check(plan.HasValue && plan.Value.Settled == retained && (plan.Value.Desired.Length()==0)==retained,
+            $"Hold below 0.5 degrees and correct the historical excursion at tick {s.Tick}");
         gate.Tick(null, false, false, true, dt);
         var route = Live(gate);
         oldSlot = SlotAfter(oldSlot, true, true, zero);
@@ -187,7 +193,7 @@ static void CheckTargetHandoff()
     double gap = 2 * Math.Acos(Math.Abs((Quaternion.Inverse(ship)*old).W)) / RateController.Rad;
     Check(Math.Abs(gap-22.87)<.01, "Recorded heading mismatch");
     var handoff = new AttitudeHandoff();
-    foreach (string exit in new[]{"Pilot disabled","Manual takeover","Detector or target lost","No valid target"})
+    foreach (string exit in new[]{"Pilot disabled","Manual takeover","Detector or target lost","No valid target","Gyro offline"})
     {
         gate = Ready();
         if (exit == "Manual takeover") gate.Tick(null,true,false,true,dt);
@@ -244,6 +250,15 @@ static void CheckPilotIntent()
     const PilotDecision quiet = PilotDecision.None;
     const PilotDecision key = PilotDecision.Digital;
     const PilotDecision turn = PilotDecision.Accumulated;
+    Check(Enumerable.Range(0,5).All(i => Read(i,.0036)==quiet) && Read(5,.0036)==turn,
+        "Gradual coherent yaw crosses on the sixth sample");
+    intent.Reset();
+    PilotDecision Angular(long tick, double yaw) =>
+        intent.Evaluate(tick,true,false,false,true,0,yaw,0,0,.02,.0015/.0002);
+    Check(Angular(1,.00152)==quiet && Angular(2,.00152)==turn &&
+        Angular(3,.00272)==PilotDecision.Immediate, "Angular mode uses equivalent mouse travel");
+    Check(Enumerable.Range(4,60).All(i => Angular(i,0)==quiet),
+        "Translation without rotation keeps pilot gate neutral");
     Check(Read(19502,.015f,digital:true,poll:false)==key && Read(19506,0)==quiet,
         "Right Arrow accepted at control write before reticle, release neutral");
     Check(Read(1,0,-.015,digital:true,poll:false)==key && Read(2,0,.015,digital:true,poll:false)==key &&
@@ -263,7 +278,7 @@ static void CheckPilotIntent()
     Check(Enumerable.Range(0,120).All(i=>Read(i, i%2==0 ? .0114 : -.0114)==quiet),
         "Alternating jitter never adds across reversals");
     Check(Enumerable.Range(120,120).All(i=>Read(i,.003,-.0006)==quiet),
-        "Steady low drift cannot build travel outside the five-update window");
+        "Steady low drift cannot build travel outside the six-update window");
     Check(Enumerable.Range(240,120).All(i=>Read(i,0,looking:true)==quiet) &&
         Read(360,.03,looking:true)==quiet, "Camera-only samples and stale look deltas cannot disengage");
     Check(Read(400,.0114)==quiet && Read(401,.0114,looking:true)==quiet && Read(402,.0114)==quiet,
@@ -352,7 +367,7 @@ static void CheckSteering()
     {
         control.Reset();
         var p = Plan(Heading(degrees*r))!.Value;
-        Check(Math.Abs(p.Error-degrees)<1e-8 && p.Settled == (degrees < .5) &&
+        Check(Math.Abs(p.Error-degrees)<1e-8 && !p.Settled &&
             (degrees == 0 ? p.Desired.Length()==0 : p.Desired.Length()>0 &&
             p.Desired.Length() <= RateController.MaxAccel*dt+1e-10 &&
             (degrees == 180 ? p.Axis == u : p.Axis.Y < -.999)), $"Steering at {degrees} degrees");
@@ -369,8 +384,40 @@ static void CheckSteering()
         control.Step(default,f,u,right,default,1,0)==null, "Reject missing aim, invalid motion, timing and torque");
     Check(Plan(right,u)!.Value.Desired.Length() <= 10*r+1e-9 &&
         Plan(Heading(r),-u*.12)!.Value.Desired.Length() < .12, "Limit excessive momentum and brake near aim");
-    Check(Plan(f,f*.03)!.Value.Desired == f*.03 && Plan(Heading(.55*r))!.Value.Settled &&
-        !Plan(Heading(.7*r))!.Value.Settled, "Preserve roll and avoid tolerance chatter");
+    Check(Plan(f,f*.03)!.Value.Desired == f*.03, "Preserve roll");
+    Check(!SteeringSafety.Expired(250,100) && SteeringSafety.Expired(251,100) &&
+        SteeringSafety.Expired(99,100), "Reject expired or out-of-order steering requests");
+    foreach (int hz in new[] {30,60,120})
+    {
+        control.Reset();
+        RotationPlan Offset(double degrees, double swing = 0) => control.Step(default,f,u,Heading(degrees*r),
+            f*.03 - u*(swing*r),.6,1d/hz)!.Value;
+        int delayTicks = (int)Math.Ceiling(.25 * hz);
+        bool QuietFor(int count, double degrees, double swing = 0) =>
+            Enumerable.Range(0,count).All(i => !Offset(degrees,swing).Settled);
+        Check(QuietFor(hz,.1,.3) && QuietFor(hz,.25) && QuietFor(delayTicks-1,.1) &&
+            !Offset(.26).Settled, $"Fast swing and threshold excursions reset qualification at {hz} Hz");
+        Check(QuietFor(delayTicks-1,.2) && Offset(.2).Settled && control.CorrectionRate==0,
+            $"Continuous quarter-second hold ignores roll at {hz} Hz");
+        Check(Offset(.49).Settled && control.CorrectionRate==0 && !Offset(.50).Settled &&
+            control.CorrectionRate>0, $"Hold to 0.49 and resume at 0.50 at {hz} Hz");
+        Check(Enumerable.Range(0,hz).All(i => !Offset(i%2==0 ? .49 : .50).Settled &&
+            control.CorrectionRate>0), $"Boundary sequence causes one restart at {hz} Hz");
+        QuietFor(delayTicks-1,.10);
+        control.MissedSample();
+        Check(QuietFor(delayTicks-1,.10) && Offset(.10).Settled, $"Requalify after missed sample at {hz} Hz");
+    }
+    Check(Plan(null)==null && !Plan(Heading(.1*r))!.Value.Settled && control.CorrectionRate>0,
+        "Target loss clears hold and stationary aim below 0.20 still corrects toward zero");
+    var braking = Plan(Heading(.60*r), -u*(1.30*r) + f*.01)!.Value;
+    Check(-braking.Desired.Y < 1.30*r && -braking.Desired.Y > 0 &&
+        Math.Abs(Vector3D.Dot(braking.Desired,f)-.01)<1e-9,
+        "Predictive braking reduces closing speed and preserves axial spin");
+    TargetFeedback Display(double degrees, bool? held) =>
+        TargetFeedback.Resolve(SignalState.Acquired,default,f,Heading(degrees*r),held);
+    Check(Display(.1,false).Aim?.Band==AlignmentBand.Fine && Display(.49,true).Status=="Aligned" &&
+        Display(.49,false).Status!="Aligned" && Display(.49,null).Status=="Aligned",
+        "Powered indicator uses the controller latch and passive feedback remains geometric");
 
     // Torque-limited scalar plant. Uses actual velocity feedback and finite native response.
     foreach (var (torque,inertia,hz,initial) in new[]{(10d,20d,60,0d),(1d,50d,60,-.03),(1d,15d,30,.06)})
@@ -383,6 +430,8 @@ static void CheckSteering()
         {
             double a=torque/inertia, step=1d/hz;
             var p=control.Step(default,Heading(angle),u,right,-u*velocity,a,step)!.Value;
+            if (!reached && p.Settled)
+                Check(p.Error < .25 && Math.Abs(velocity) <= .25*r, $"Low-rate entry inside 0.25° at {hz} Hz");
             var command=-p.Desired.Y;
             if (Math.Abs(command-velocity)>Math.Min(a,RateController.MaxAccel)*step+1e-9)
                 throw new InvalidOperationException("Acceleration limit");
@@ -395,6 +444,18 @@ static void CheckSteering()
         }
         Check(peak<=10*r+1e-9 && peak>5*r && reached && exits==0 && excess<.5*r &&
             Math.Abs(velocity)<1e-7, $"Closed loop torque={torque} inertia={inertia} Hz={hz}, overshoot={excess/r:F3} deg");
+        angle = Math.PI/2 - .51*r;
+        int restarts = 0;
+        for (int i=0; i<10*hz; i++)
+        {
+            var p = control.Step(default, Heading(angle), u, right, -u*velocity, torque/inertia, 1d/hz)!.Value;
+            if (reached && !p.Settled) restarts++;
+            reached = p.Settled;
+            velocity += Math.Clamp((-p.Desired.Y-velocity)*.8, -torque/inertia/hz, torque/inertia/hz);
+            angle += velocity/hz;
+        }
+        Check(restarts==1 && reached && Math.Abs(angle-Math.PI/2)<.25*r,
+            $"Single restart and closed-loop reacquisition at {hz} Hz, final error={Math.Abs(angle-Math.PI/2)/r:F4} deg");
     }
     Check(!SteeringGate.Pilot(.01,0,0,0,.02) && SteeringGate.Pilot(-.03,0,0,0,.02) &&
         SteeringGate.Pilot(0,.1,0,0,.02) && SteeringGate.Pilot(0,0,.4,0,.02) &&
@@ -426,27 +487,30 @@ static void CheckTraceWindow()
     var trace = new TraceWindow<int>();
     for (int i = 1; i <= 500; i++) trace.Push(i, 0.5);
     Check(trace.Entry == null && trace.Rows().Count() == TraceWindow<int>.Before &&
-        trace.Rows().First().Index == 456, "Only the last 45 pre-entry updates survive, 0.5 is outside");
-    trace.Push(501, .4829);
-    trace.Push(502, null);
-    trace.Push(503, .45);
-    trace.Push(504, .50);
-    trace.Push(505, .1);
-    trace.Push(506, 3.3034);
-    Check(trace.Entry == 501 && trace.Rebound == 504 && !trace.Done,
-        "First tolerance exit is independent of steering hysteresis and missing samples");
-    for (int i = 507; i <= 600; i++) trace.Push(i, 7.784);
-    Check(trace.Done && trace.Tick == 564 && trace.Rows().All(pair => pair.Index == pair.Row)
-        && trace.Rows().First().Index == 456, "Freeze one ordered capture 60 ticks after first rebound");
+        trace.Rows().First().Index == 321, "Retain 180 pre-entry updates");
+    trace.Push(501,.24,settled:false);
+    trace.Push(502,null);
+    trace.Push(503,.50,settled:false);
+    trace.Push(504,.12,settled:true);
+    trace.Push(505,.49,settled:true);
+    trace.Push(506,.50,settled:false);
+    Check(trace.Entry==501 && trace.SettledAt==504 && trace.Rebound==506 && !trace.Done,
+        "Trace distinguishes entry, hold and first correction after settling");
+    for (int i=507;i<=800;i++) trace.Push(i,.49);
+    Check(trace.Done && trace.Tick==686 && trace.Rows().All(pair => pair.Index==pair.Row)
+        && trace.Rows().First().Index==321, "Retain ordered pre-entry and correction tail");
     var timeout = new TraceWindow<int>();
-    for (int i = 0; i < 400; i++) timeout.Push(i, .25);
-    Check(timeout.Done && timeout.Tick == 151 && timeout.Rebound == null,
-        "Stable alignment ends capture without waiting indefinitely");
+    for (int i=0;i<1400;i++) timeout.Push(i,.20,settled:true);
+    Check(timeout.Done && timeout.Tick==1201 && timeout.Rebound==null,"Stable hold trace is bounded");
     var longest = new TraceWindow<int>();
-    for (int i = 1; i <= 800; i++) longest.Push(i, i >= 501 && i < 651 ? .4 : 2);
-    Check(longest.Rows().Count() == 256 && longest.Rows().First().Index == 456 &&
-        longest.Rows().Last().Index == 711 && longest.Rebound == 651,
-        "Last possible rebound retains entire bounded window");
+    for (int i=1;i<=2000;i++)
+    {
+        bool held = i>=501 && i<1701;
+        longest.Push(i,held ? .2 : 2,settled:held);
+    }
+    Check(longest.Rows().Count()==1561 && longest.Rows().First().Index==321 &&
+        longest.Rows().Last().Index==1881 && longest.Rebound==1701,
+        "Last possible renewal retains the full correction tail");
     var early = new TraceWindow<int>();
     early.Push(1, 5);
     early.Push(2, null, true);
@@ -965,6 +1029,42 @@ static void CheckHudLifecycle()
     var replacement = blocks.Observe(gyro);
     Check(replacement.ShowHud && replacement.Centre == null && !blocks.SetHud(gyro,entry.Id,false),
         "Replacement rejects stale HUD toggle and starts empty");
+}
+
+static void CheckImpulseOwnership()
+{
+    var world = new object();
+    var window = new ImpulseWindow<object, int>();
+    int mass = 7, identical = 7;
+    Check(!window.CanSolve(world), "No solver outside server update");
+    window.Begin(world);
+    Check(window.CanSolve(world) && !window.CanSolve(new object()), "Server scene identity required");
+    window.Queue(11);
+    Check(!window.CanSolve(world) && window.Grid == 11, "Only one solve outstanding");
+    Check(window.Consume(ImpulseWindow<object,int>.SameStorage(in mass, in identical), true)
+        == ImpulseRoute.Vanilla && window.Pending, "Equal mass on a different grid cannot consume the impulse");
+    Check(window.Consume(ImpulseWindow<object,int>.SameStorage(in mass, in mass), true)
+        == ImpulseRoute.Angular && !window.Pending, "Exact component routes once to native angular application");
+    Check(window.Consume(true, true) == ImpulseRoute.Vanilla, "No second redirection");
+    foreach (var reason in new[] { "Decimal Off", "pilot roll", "UI pause", "target loss" })
+    {
+        window.Begin(world);
+        window.Queue(11);
+        window.Cancel();
+        Check(window.Consume(true, true) == ImpulseRoute.Discard, $"{reason} between solve and apply cancels queued impulse");
+    }
+    window.Begin(world);
+    window.Queue(11);
+    Check(window.Consume(true, false) == ImpulseRoute.Discard, "Authority loss discards matched command");
+    window.Begin(world);
+    window.Queue(11);
+    window.End();
+    Check(window.World == null && window.Grid == 0 && window.Consume(true,true) == ImpulseRoute.Vanilla,
+        "Zero solve without apply expires and releases all references");
+    window.Begin(world);
+    window.Queue(11);
+    window.Begin(world);
+    Check(window.Consume(true,true) == ImpulseRoute.Vanilla, "Next tick cannot inherit an interrupted solve");
 }
 
 static void Check(bool condition, string label)

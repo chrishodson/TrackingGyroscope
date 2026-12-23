@@ -75,20 +75,23 @@ internal sealed class ViewWindow<T> where T : struct
 // One finite capture per engagement. Indexes count server scene updates, not wall time.
 internal sealed class TraceWindow<T> where T : struct
 {
-    internal const int Before = 45, After = 60, Wait = 150;
+    internal const int Before = 180, After = 180, Wait = 1200;
     private readonly T[] ring = new T[Before + 1 + Wait + After];
     private int head, count;
     internal int Tick { get; private set; }
     internal int? Entry { get; private set; }
+    internal int? SettledAt { get; private set; }
     internal int? Rebound { get; private set; }
     internal bool Done { get; private set; }
 
-    internal void Push(T row, double? error, bool release = false)
+    internal void Push(T row, double? error, bool release = false, bool? settled = null)
     {
         if (Done) return;
         int index = ++Tick;
-        if (Entry == null && error < AlignmentLimits.Default.Aligned) Entry = index;
-        if (Entry != null && Rebound == null && error >= AlignmentLimits.Default.Aligned) Rebound = index;
+        if (Entry == null && error < RateController.EntryDegrees) Entry = index;
+        if (Entry != null && settled == true) SettledAt ??= index;
+        if (SettledAt != null && settled == false && error >= RateController.ExitDegrees)
+            Rebound ??= index;
         ring[(head + count++) % ring.Length] = row;
         if (Entry == null && count > Before)
         {

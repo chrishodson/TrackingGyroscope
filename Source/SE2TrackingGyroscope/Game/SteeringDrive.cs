@@ -86,6 +86,14 @@ internal static partial class SteeringDrive
 
     internal static bool Available => feature?.On == true && Hooks.FeedbackAvailable;
     internal static long? Owner { get { lock (Sync) return Gate.Owner; } }
+    internal static bool? PoweredAlignment(long id)
+    {
+        lock (Sync)
+        {
+            if (Options.DryRun || Gate.Owner != id) return null;
+            return Gate.Phase == DrivePhase.Active && Rates.Settled;
+        }
+    }
     internal static string Mode => Options.DryRun ? "DRY RUN" : "LIVE";
     internal static string Status(long id)
     {
@@ -123,10 +131,12 @@ internal static partial class SteeringDrive
                 f.Need($"digital cockpit input {name}", () => field?.FieldType == typeof(float));
             }
             f.Prefix(typeof(CockpitInputHandlerComponent), "ComputeReticlePositioning", typeof(SteeringDrive), nameof(BeforeReticle));
+            f.Prefix(typeof(CockpitInputHandlerComponent), "UpdateRotationData", typeof(SteeringDrive), nameof(BeforeAngularInput));
             f.Postfix(typeof(CockpitInputHandlerComponent), "ComputeReticlePositioning", typeof(SteeringDrive), nameof(AfterReticle));
             inputs = f.NeedField(typeof(CockpitInputHandlerComponent), "_movementInputs");
             f.Postfix(typeof(CockpitInputHandlerComponent), "UpdateControlData", typeof(SteeringDrive), nameof(Input));
             f.Prefix(type, "ComputeTorqueAngular", typeof(SteeringDrive), nameof(Angular));
+            DeclareImpulsePath(f, type, active);
             f.Prefix(type, "ComputeTorqueTarget", typeof(SteeringDrive), nameof(Target),
                 pick: m => m.GetParameters().FirstOrDefault()?.ParameterType == typeof(DEntity));
         }, parent);
@@ -199,6 +209,7 @@ internal static partial class SteeringDrive
         lock (Sync)
         {
             if (Gate.Owner == null || (only.HasValue && Gate.Owner != only)) return;
+            Impulses.Cancel();
             ReleaseTarget(reason);
             FinishRow(reason);
             Gate.Stop(reason);
@@ -229,6 +240,7 @@ internal static partial class SteeringDrive
 
     private static void Suspend(DrivePhase why)
     {
+        Impulses.Cancel();
         if (ownsTarget) ReleaseTarget("UI pause");
         if (capture != null && (Gate.Pending || row.Outcome == "skipped:plan not accepted"))
             row.Outcome = $"skipped:{why}";
@@ -273,17 +285,39 @@ internal static partial class SteeringDrive
         catch (Exception e) { Fault(e); }
     }
 
+    // Angular mode has a separate consumer and a smaller mouse coefficient.
+    // Normalize only the takeover decision. Native flight receives its original values.
+    private static void BeforeAngularInput(CockpitInputHandlerComponent __instance, MovementInputs ____movementInputs,
+        CubeBlockComponent ____observedBlock, float ____lookLeft, float ____lookRight,
+        float ____lookUp, float ____lookDown)
+    {
+        if (!Hooks.CurrentCockpit(__instance)) return;
+        try
+        {
+            var definition = __instance.Definition;
+            double scale = definition.TargetInput.AnalogCoefficient / (double)definition.AngularInput.AnalogCoefficient;
+            if (!double.IsFinite(scale) || scale <= 0)
+            {
+                Stop("Invalid cockpit sensitivity");
+                return;
+            }
+            Pilot(____movementInputs, "angular", ____observedBlock,
+                ____lookLeft != 0 || ____lookRight != 0 || ____lookUp != 0 || ____lookDown != 0, scale);
+        }
+        catch (Exception e) { Fault(e); }
+    }
+
     private static void Pilot(MovementInputs raw, string stage = "seat",
-        CubeBlockComponent? block = null, bool digitalLook = false)
+        CubeBlockComponent? block = null, bool digitalLook = false, double scale = 1)
     {
         lock (Sync)
         {
             var before = Gate.Phase;
             bool looking = block != null && PilotIntent.Looking(block.Data.Has<FreeLookActiveTag>(),
                 block.Data.TryGet<ThirdPersonFreeLookData>(out var look) ? look.InputHeld : null);
-            var decision = Intent.Evaluate(clientUpdate, stage == "reticle", digitalLook, looking,
+            var decision = Intent.Evaluate(clientUpdate, stage is "reticle" or "angular", digitalLook, looking,
                 Gate.Owner == null || !Blocked(Environment.TickCount64),
-                raw.Pitch, raw.Yaw, raw.RollLeft, raw.RollRight, Options.Deadband);
+                raw.Pitch, raw.Yaw, raw.RollLeft, raw.RollRight, Options.Deadband, scale);
             bool deliberate = decision != PilotDecision.None;
             if (deliberate && !manual) pilotEpoch++;
             manual = deliberate;
@@ -304,6 +338,12 @@ internal static partial class SteeringDrive
             long now = Environment.TickCount64;
             if (!Available || world != scene || grid != gridId) { Stop("Authority changed"); return; }
             if (manual) { Stop("Manual takeover"); return; }
+            if (Gate.Pending) Rates.MissedSample();
+            if (Gate.Pending && SteeringSafety.Expired(now, issuedAt))
+            {
+                Stop("Stale command");
+                return;
+            }
             bool blocked = Blocked(now);
             if (blocked && ownsTarget) ReleaseTarget("UI pause");
             if (!Gate.Tick(null, manual, blocked || HandoffPending(), fresh, StepSeconds))
@@ -356,7 +396,7 @@ internal static partial class SteeringDrive
     }
 
     // Harmony prefix. The original must never queue an addition before a
-    // near-zero rate job tries to remove it. Leave native application intact.
+    // near-zero rate job tries to remove it. Match the consumer in SteeringImpulse.
     private static bool Target(DEntity grid, WorldTransform transform, ref TargetControlData targetData,
         in RigidBodyData rigidBodyData, in RigidBodyMassProperties massData, in MaxTorqueData maxTorqueData,
         object gridGyros, in MovementData movementData)
@@ -377,12 +417,18 @@ internal static partial class SteeringDrive
                 if (Plan(transform, rigidBodyData.AngularVelocity, massData, torque,
                     "target") is not { } plan || route != TorqueRoute.Rate ||
                     !SteeringSafety.Apply(Options.DryRun, Gate.Phase, Available)) return true;
+                if (!Impulses.CanSolve(scene) || !SameComponent(scene!, grid, in massData))
+                {
+                    Stop("Unverified gyro tick or grid");
+                    return true;
+                }
                 var rate = new AngularControlData {
                     TargetAngularVelocity = WorldTransform.TransformDirectionInv((Vector3)plan.Desired, transform)
                 };
                 var limit = maxTorqueData;
                 limit.MaxTorque = torque;
                 rateJob!.Run(grid, transform, rate, rigidBodyData, massData, limit, gridGyros, movementData);
+                Impulses.Queue(grid);
                 ownsTarget = true;
                 if (capture != null) row.Outcome = "consumed:exclusive rate solver";
                 // IsZero removes the impulse. That is a successful control decision too.
@@ -396,7 +442,7 @@ internal static partial class SteeringDrive
         float torque, string mode)
     {
         long now = Environment.TickCount64;
-        if (!Available || now-issuedAt > 150) { Stop("Stale command"); return null; }
+        if (!Available || SteeringSafety.Expired(now, issuedAt)) { Stop("Stale command"); return null; }
         if (manual) { Stop("Manual takeover"); return null; }
         if (Blocked(now)) { Suspend(DrivePhase.Interface); return null; }
         lastJob = now;

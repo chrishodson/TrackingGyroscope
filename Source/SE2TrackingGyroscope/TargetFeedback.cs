@@ -6,11 +6,16 @@ internal enum SignalState { Searching, Acquired, Lost, NoDetector, Offline, Unav
 
 internal readonly record struct TargetFeedback(SignalState State, Vector3D? Centre, Alignment? Aim)
 {
-    public static TargetFeedback Resolve(SignalState state, Vector3D position, Vector3D forward, Vector3D? centre)
+    public static TargetFeedback Resolve(SignalState state, Vector3D position, Vector3D forward, Vector3D? centre,
+        bool? poweredAlignment = null)
     {
         if (state != SignalState.Acquired) return new(state, null, null);
-        return Alignment.Measure(position, forward, centre) is { } result
-            ? new(state, centre, result) : new(SignalState.Lost, null, null);
+        if (Alignment.Measure(position, forward, centre) is not { } result)
+            return new(SignalState.Lost, null, null);
+        if (poweredAlignment == true) result = result with { Band = AlignmentBand.Aligned };
+        else if (poweredAlignment == false && result.Band == AlignmentBand.Aligned)
+            result = result with { Band = AlignmentBand.Fine };
+        return new(state, centre, result);
     }
 
     public string Status => State switch

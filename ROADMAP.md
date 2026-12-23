@@ -2,7 +2,7 @@
 
 Tracking Gyroscope aligns a ship with a selected target in Space Engineers 2. The designated gyroscope’s mounted forward axis sets the aiming direction. The pilot controls thrust and decides when to engage steering.
 
-**Last verified milestone** — v0.0.6 (validated build 0.0.6g). The original plan through v0.1.0 remains in place. The three items below share the highest priority after v0.1.0. Their order does not imply separate release dates.
+**Last verified milestone** — v0.0.7 (validated build 0.0.7b). The original plan through v0.1.0 remains in place. The three items below share the highest priority after v0.1.0. Their order does not imply separate release dates.
 
 ## Highest priority after v0.1.0
 
@@ -56,8 +56,8 @@ Keep the target-specific logic separate from alignment and steering. These are c
 | v0.0.4 | Complete | Acquire live deposits and clean up detector subscriptions. |
 | v0.0.5 | Complete | Display targeting feedback and verify three mount orientations. |
 | v0.0.6 | Complete | Validate rotation commands in dry-run mode, then test independent steering, manual override and disengagement. |
-| v0.0.7 | Next | Refine manual takeover, braking, alignment stability and failure handling. |
-| v0.0.8 | Planned | Coordinate multiple gyros with one active steering authority per grid. |
+| v0.0.7 | Complete | Refine manual takeover, braking, alignment stability and failure handling. |
+| v0.0.8 | Next | Coordinate multiple gyros with one active steering authority per grid. |
 | v0.0.9 | Planned | Persist per-block preferences and restore steering disarmed. |
 | v0.1.0 | Planned | Validate the complete single-player ore-tracking prototype. |
 
@@ -79,7 +79,7 @@ Keep the target-specific logic separate from alignment and steering. These are c
 - [ ] Use a dark translucent background, cyan accents and higher contrast for the Aligned state.
 - [ ] Reduce overlap at screen edges and check placement alongside the vanilla HUD.
 - [ ] Add an optional debug mode for detailed coordinates, entity IDs, counters and diagnostic logging.
-- [ ] Investigate the recurring Harmony blacklist warning at shutdown. No plugin failure was identified through v0.0.6.
+- [ ] Investigate the recurring Harmony blacklist warning at shutdown. No plugin failure was identified through v0.0.7.
 
 ### Ore targeting accuracy
 
