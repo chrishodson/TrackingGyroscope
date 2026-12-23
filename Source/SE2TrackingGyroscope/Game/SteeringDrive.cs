@@ -86,6 +86,10 @@ internal static partial class SteeringDrive
 
     internal static bool Available => feature?.On == true && Hooks.FeedbackAvailable;
     internal static long? Owner { get { lock (Sync) return Gate.Owner; } }
+    internal static GridCoordinator ControlOn(Scene world, DEntity grid)
+    {
+        lock (Sync) return GridCoordinator.For(Gate.Owner, ReferenceEquals(scene, world), grid == gridId);
+    }
     internal static bool? PoweredAlignment(long id)
     {
         lock (Sync)
@@ -111,6 +115,7 @@ internal static partial class SteeringDrive
         feature = Feature.Define("AutomaticRotation", f =>
         {
             var type = typeof(GridGyroscopesComponent);
+            GridWatch.Check(f);
             var active = type.GetNestedType("ActiveGridGyroscopeData", BindingFlags.NonPublic);
             f.Need("native gyro job data", () => active != null);
             if (active != null && f.NeedMethod(type, "ComputeTorqueAngular") is MethodInfo solver)
@@ -154,13 +159,13 @@ internal static partial class SteeringDrive
         }
     }
 
-    internal static bool Arm(long id, Scene world, DEntity grid, DEntity client, long? requestedEpoch)
+    internal static bool Arm(long id, Scene world, DEntity grid, DEntity client, long requestedEpoch)
     {
         lock (Sync)
         {
-            if (manual || (requestedEpoch.HasValue && requestedEpoch != pilotEpoch))
+            if (manual || requestedEpoch != pilotEpoch)
             {
-                Reject("Manual input");
+                Reject(manual ? "Manual input" : "Pilot or controller changed");
                 return false;
             }
             if (HandoffPending()) { Reject("Handoff pending"); return false; }
@@ -169,6 +174,7 @@ internal static partial class SteeringDrive
                 KeyEvent(DecidingPress, $"rejected: arm gate available={Available} emptyServer={grid.IsEmpty} emptyClient={client.IsEmpty}");
                 return false;
             }
+            pilotEpoch++; // Invalidate delayed keyboard requests across an ownership change.
             armedBy = DecidingPress;
             serverGrid = grid;
             boundScene = new(world);
@@ -208,11 +214,12 @@ internal static partial class SteeringDrive
     {
         lock (Sync)
         {
-            if (Gate.Owner == null || (only.HasValue && Gate.Owner != only)) return;
+            if (!Gate.CanRelease(only)) return;
             Impulses.Cancel();
             ReleaseTarget(reason);
             FinishRow(reason);
             Gate.Stop(reason);
+            pilotEpoch++;
             Intent.Reset();
             reported = DrivePhase.Off;
             scene = null;

@@ -87,7 +87,7 @@ Implementation choices for 4.1.1.97
 ### 0.0.6 independent steering
 
 - Steering starts off on every world load. Provide an independent **Enable Steering** terminal toggle and rebindable cockpit shortcut. Numpad 1 is assigned to RotateCameraDownLeft. Use Numpad Decimal by default and preserve Numpad 0 for ore selection. Show the steering state on the tracking HUD. Disarming preserves the ore. Selecting a target never enables steering.
-- Start with a diagnostic dry run. Calculate and log the same commands as powered operation, without applying them. Require an explicit choice for powered tests. Keep diagnostics optional and rate limited. Include error, correction axis, desired and actual angular velocity, manual override and release reason.
+- Default to live mode for authorized flight tests. Start with steering Off and verify the loaded mode before the pilot engages. Use dry run only to address a specific identified risk. It computes commands without applying them. Keep diagnostics optional and rate limited. Include error, correction axis, desired and actual angular velocity, manual override and release reason.
 - Align the mounted gyro forward axis to the acquired centre via the shortest practical arc. Preserve roll as far as possible, choose a deterministic perpendicular axis at opposition and damp existing angular motion. Use simulation time, available torque and inertia to accelerate and brake progressively. Limit the command to 10°/s and settle within 0.5° without hunting.
 - Only use native gyro physics and working gyro capacity. Never write a transform, body angular velocity or translational control. Never issue thrust. The designated powered gyro owns the request. Conventional gyros may contribute normally. Refuse ambiguous authority and never combine requests.
 - Read pilot input before automation. Any digital pitch, yaw or roll press accepted by native cockpit flight control switches steering Off on that tick, including yaw scaled to 0.015. Preserve the native input and seed the current heading before the native reticle update. Analog movements above the configured instantaneous threshold remain immediate. Accumulate smaller consistent cockpit movements over a short window, rejecting jitter and slow drift. Clear accumulated motion on free-look, focus loss, cockpit changes and steering transitions. Camera-only motion must never trigger takeover.
@@ -145,6 +145,16 @@ Aim at 0° with velocity-dependent braking. Require 250 ms continuously below 0.
 Pair `ComputeTorqueAngular` with `ApplyAngularImpulseAngular`. In target mode, SE2 otherwise blends the inverse-inertia response toward the impulse direction, which can introduce roll on an asymmetric craft. Preserve existing spin and native damping. Never zero the axial impulse component, since the inertia tensor may require it for a pure swing.
 
 Limit redirection to the server update that produced the authorized live solve. The application job has no grid ID. Match its mass and transform references to the designated grid's current component storage in the solving scene. Leave unrelated jobs and dry runs on their native paths. Discard a matched correction revoked before application. Expire unused authorization at the tick boundary, including when the solver removed the slot.
+
+### 0.0.8 grid coordination
+
+The single-player prototype has one local pilot and one occupied grid eligible to steer. Scope the controller to the server scene, grid, occupied seat and designated block. Recheck the native gyro parent grid, pilot, access, working state and target before issuing a command. The single steering gate retains the controller during UI suspension. Delayed engagement requests expire across pilot or controller changes.
+
+With several designations, use the intended block's terminal to engage. Count designations even when a block has no target. Other designated gyros on that grid remain on standby with independent ore preferences and no steering command. Disable the controller before choosing another. Never promote a standby on loss, removal, replacement or release. While armed, hide the tracking HUD if the controller's HUD is disabled. When disarmed, restore passive HUD focus.
+
+The installed 4.1.1.97 grid movement collector adds enabled gyros to the native grid torque budget and updates it on power changes and removal. Keep that budget independent of designation. Use the existing single rate solver and angular impulse path.
+
+Watch the controlling grid for removal, native split notifications and added blocks. Disarm on a split or removal. No dedicated merge notification was verified. Treat any block addition as potential grid expansion, including ordinary construction, and require explicit re-engagement. Removing a standby alone leaves a valid controller in charge. Verify event ordering and cleanup in flight before declaring runtime support.
 
 ## Persistence and failure handling
 

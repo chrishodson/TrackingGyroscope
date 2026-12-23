@@ -110,20 +110,25 @@ internal sealed partial class OreDetection
 
     internal void PublishFeedback()
     {
-        if (source == null) { Hooks.ClearFeedback(); return; }
+        if (source == null && pinned == null) { Hooks.ClearFeedback(); return; }
         Hooks.RenderGuard(updateHud ??= UpdatePose);
     }
 
     private void UpdatePose()
     {
-        if (source is not { } s || !world.IsEntityInScene(s.Gyro.Entity) ||
+        // Resolve after engagement each update. A hidden controller must not
+        // make standby HUD focus look like the axis currently steering the grid.
+        var control = new GridCoordinator(SteeringDrive.Owner);
+        var display = control.Owner.HasValue ? pinned : source;
+        if (display is not { } s || !control.ShowFeedback(s.Entry.Id, s.Entry.ShowHud) ||
+            !world.IsEntityInScene(s.Gyro.Entity) ||
             !world.IsEntityInScene(s.Seat.Entity) || !world.IsEntityInScene(s.Grid.Entity) ||
             s.Seat.Entity.TryGet<SeatComponent>()?.Pilot == null ||
             !HudVisibility.Eligible(s.Seat.Grid == s.Grid && s.Gyro.Grid == s.Grid,
                 s.Entry.Designated, s.Entry.Target.HasValue, s.Entry.ShowHud) ||
             s.Entry.Target is not Guid ore)
         {
-            ResetSource();
+            Hooks.ClearFeedback();
             return;
         }
         var grid = s.Grid.Data.GetWorldTransform();

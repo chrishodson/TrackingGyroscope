@@ -4,7 +4,7 @@ Follow [ROADMAP.md](ROADMAP.md) for milestone order and priorities. This checkli
 
 ## Verified milestones
 
-0.0.1 through 0.0.7 passed runtime validation. Follow [DESIGN.md](DESIGN.md) and the [feasibility report](Documentation/Feasibility.md). A milestone does not grant permission to download, install, write outside the project or launch the game.
+0.0.1 through 0.0.8 passed runtime validation. Follow [DESIGN.md](DESIGN.md) and the [feasibility report](Documentation/Feasibility.md). A milestone does not grant permission to download, install, write outside the project or launch the game.
 
 - [x] **0.0.1** Compile and load an empty plugin. Verify loading in the log.
   - [x] Scaffold, compile, deploy locally and pass Keen's offline compatibility checks against 4.1.1.97.
@@ -59,7 +59,17 @@ Follow [ROADMAP.md](ROADMAP.md) for milestone order and priorities. This checkli
   - [x] Confirm 220 matched applications, stable Aligned feedback, negligible hold roll, Decimal Off, current-heading release, inactive camera follow, balanced HUD and detector cleanup, and shutdown review.
   - [x] Build both configurations, verify native hook generation and pass 324 offline checks. Cover slow yaw, angular input scaling, drift rejection, predictive braking, tolerance excursions at 30/60/120 Hz, stale command timing and gyro power-loss handoff.
 
+- [x] **0.0.8 — Multi-gyroscope coordination** validated 2026-12-22.
+  - [x] Pass 383 offline checks. Verify the native grid torque collector and grid signal signatures on 4.1.1.97.
+  - [x] Verify selection and standby controls, ambiguity rejection, HUD priority and hiding, Red to Blue powered handoff, mounted-axis alignment and Decimal Off.
+  - [x] Remove standby and controller designations while seated. Confirm no promotion. Physically remove Red with steering Off. Verify detector release, HUD detachment, camera inactivity, session cleanup and shutdown.
+
 ## Follow-up flight regression checks
+
+Default to live mode with steering Off for authorized flight tests. Only schedule a dry run when a specific risk justifies it.
+
+- [ ] Test physical removal of an armed controller if a safe seated method becomes available. Leaving the seat disarms first. Removing a designation exercises shared cleanup but does not establish the physical removal event order.
+- [ ] Verify stale requests, actual split and merge events, listener cleanup and conventional gyro contributions in game. Compare logged grid torque with a conventional gyro enabled and disabled under otherwise identical conditions.
 
   - [ ] After approval, verify live drift recovery at 0.5°, Aligned feedback on reacquisition and manual roll takeover. Retain both rotation modes, digital takeover, small turns, translation alone, target loss, UI pause and explicit re-engagement in the test plan.
   - [ ] Retain broader regression coverage for angular mode, three mounts, display status, explicit controller selection, ore selection without engagement, pitch and roll takeover, low-level drift, braking, sleeping grids, roll preservation and absence of thrust.
@@ -67,7 +77,6 @@ Follow [ROADMAP.md](ROADMAP.md) for milestone order and priorities. This checkli
 
 ## Path to v0.1.0
 
-- [ ] **0.0.8** Implement multi-gyroscope coordination. Verify one controller per grid, standby behaviour and conventional torque contributions.
 - [ ] **0.0.9** Persist per-block preferences where feasible. Restore steering disarmed. Verify uncertain identities stay disarmed and vanilla saves remain untouched.
   - [ ] Designate a gyro, exit the game, then relaunch and reload the same world. Verify that the same gyro retains its designation when its block identity can be reliably confirmed. Steering must start **Off** and require explicit engagement.
 - [ ] **0.1.0** Complete and validate the playable single-player ore-tracking prototype using a designated vanilla gyroscope.
@@ -107,6 +116,8 @@ The three P1 items share the highest priority. Their order does not set a releas
 
 ### HUD and diagnostics
 
+- [ ] Clarify the steering toggle. Show the next action as **Enable Steering** or **Disable Steering** and label the current state separately. Make it clear that UI pause retains the armed controller and closing the terminal while seated can resume rotation. Distinguish this from leaving the pilot seat.
+
 The overall 0.0.5 HUD design was accepted in initial playtesting. Keep the mounted gyroscope's own forward axis as the aiming reference.
 
 - [ ] Refine the dark translucent HUD background and cyan accents for readability across bright and dark scenes.
@@ -114,7 +125,7 @@ The overall 0.0.5 HUD design was accepted in initial playtesting. Keep the mount
 - [ ] Reduce overlap between off-screen axis and target indicators while preserving their bearings.
 - [ ] Hide technical diagnostics from the player by default. Provide an opt-in debug mode for raw coordinates, mounted and world vectors, internal IDs and other test-only information. Keep block identification, ore selection, status and actionable errors visible during normal play. Preserve current diagnostics until this work is scheduled.
 - [ ] Check placement alongside native instruments and include counters and detailed logging in debug mode.
-- [ ] Investigate the recurring Harmony blacklist warning at shutdown. No plugin failure was identified through v0.0.7. Continue monitoring without suppression.
+- [ ] Investigate the recurring Harmony blacklist warning at shutdown. No plugin failure was identified through v0.0.8. Continue monitoring without suppression.
 
 ### Ore targeting accuracy
 
@@ -133,6 +144,6 @@ The overall 0.0.5 HUD design was accepted in initial playtesting. Keep the mount
 - [x] Checked the targeting packs and Harmony. Restored six approved packages into the project-local cache.
 - [ ] For future detection regressions, test a populated initial snapshot, partial coverage, overlapping detectors, range and filter changes, grid separation, non-owner access and world reload in one process.
 - [ ] For 0.0.6–0.0.7, trace both native rotation modes, sleeping grids and pilot input timing. Test the mounting checks in DESIGN.md, opposite targets, near-zero displacement, braking and continued disengagement after input returns to neutral.
-- [ ] For 0.0.8, determine how to select the active block and handle removal, splits and merges without conflicting commands.
+- [x] For 0.0.8, use terminal selection and disarm on controller removal, split or block addition. Keep live validation open above.
 - [ ] For 0.0.9, verify block identity after reload, replacement and copying. Determine which preferences can safely be restored.
 - [ ] For runtime validation, obtain approval for launch and external writes. Use a new disposable world and leave existing saves untouched. Verify disabling the plugin restores vanilla behaviour.

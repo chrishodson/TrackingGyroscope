@@ -233,7 +233,8 @@ internal sealed class AttitudeHandoff
     public static bool Allows(string reason) =>
         reason is "Pilot disabled" or "Manual takeover" or "UI pause"
             or "Detector or target lost" or "No valid target" or "No selected target"
-        or "Target changed" or "Selection changed" or "Gyro removed or tracking off" or "Gyro offline";
+          or "Target changed" or "Selection changed" or "Gyro removed or tracking off" or "Gyro offline"
+          or "Grid expanded";
 
     public Quaternion Seed(Quaternion current)
     {
@@ -295,6 +296,8 @@ internal sealed class SteeringGate
     internal bool Pending { get; private set; }
     public DrivePhase Phase { get; private set; }
     public string Reason { get; private set; } = "Off";
+
+    internal bool CanRelease(long? only) => Owner.HasValue && (!only.HasValue || Owner == only);
 
     internal static bool Pilot(double pitch, double yaw, double left, double right, double deadband) =>
         !double.IsFinite(pitch+yaw+left+right) || Math.Abs(pitch) > deadband ||

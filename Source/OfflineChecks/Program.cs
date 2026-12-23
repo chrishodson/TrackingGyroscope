@@ -15,6 +15,7 @@ AssemblyLoadContext.Default.Resolving += (context, name) =>
 };
 CheckPoses();
 CheckSteering();
+CheckGridCoordination();
 CheckImpulseOwnership();
 NativeImpulseChecks.Run(game, Check);
 CheckPilotTrace();
@@ -1029,6 +1030,72 @@ static void CheckHudLifecycle()
     var replacement = blocks.Observe(gyro);
     Check(replacement.ShowHud && replacement.Centre == null && !blocks.SetHud(gyro,entry.Id,false),
         "Replacement rejects stale HUD toggle and starts empty");
+}
+
+static void CheckGridCoordination()
+{
+    var state = new Designations<object>();
+    object a = new(), b = new(), vanilla = new();
+    var first = state.Observe(a);
+    var second = state.Observe(b);
+    var stock = state.Observe(vanilla);
+    var gate = new SteeringGate();
+    GridCoordinator Grid() => GridCoordinator.For(gate.Owner, true, true);
+    IEnumerable<long> Ids() => state.Designated.Select(x => x.Value.Id);
+    long? Choose(long? id = null) => Grid().Choose(Ids(), id, out _);
+
+    Check(Choose() == null && Choose(stock.Id) == null, "Conventional gyro cannot steer");
+    state.Set(a, first.Id, true);
+    state.Select(a, first.Id, TargetChoice.Highlight(3));
+    Check(Choose() == first.Id, "One designated recipient permits Decimal");
+    state.Set(b, second.Id, true);
+    Check(Choose() == null && Grid().Choose(Ids(), null, out var why) == null &&
+        why == "Choose gyro in terminal", "Standby with tracking Off still prevents implicit selection");
+    state.Select(b, second.Id, TargetChoice.Highlight(1));
+    Check(Choose(first.Id) == first.Id && Choose(second.Id) == second.Id &&
+        Choose(stock.Id) == null, "Only explicit members resolve on a multi-gyro grid");
+    Check(gate.Arm(Choose(second.Id), true) && !gate.Arm(first.Id, true) && Choose(first.Id) == null,
+        "A second request cannot preempt the terminal controller");
+    Check(Grid().Standby(first.Id,true) && !Grid().Standby(second.Id,true) &&
+        !Grid().Standby(stock.Id,false), "Standby applies only to additional designations");
+    Check(!GridCoordinator.For(gate.Owner, false, true).Standby(first.Id,true) &&
+        !GridCoordinator.For(gate.Owner, true, false).Standby(first.Id,true),
+        "Reuse of an identity in another scene or grid does not imply standby");
+    Check(Grid().ShowFeedback(second.Id,true) && !Grid().ShowFeedback(first.Id,true) &&
+        !Grid().ShowFeedback(second.Id,false), "Hidden controller does not substitute a standby reticle");
+    state.Select(a, first.Id, TargetChoice.Highlight(0));
+    Check(first.Target == OreCatalog.Materials[0] && second.Target == OreCatalog.Materials[1] &&
+        !gate.CanRelease(first.Id), "Standby selection leaves controller target and authority intact");
+    gate.Hold(DrivePhase.Interface);
+    Check(Grid().Standby(first.Id,true) && !gate.Pending && Choose(first.Id) == null,
+        "UI pause preserves exclusive ownership without a pending command");
+    for (int i=0; i<36; i++) gate.Tick(null,false,false,true,1d/60);
+    Check(gate.Pending && gate.Consume(false,true,false,true)==TorqueRoute.Vanilla &&
+        gate.Consume(true,true,false,true)==TorqueRoute.Rate &&
+        gate.Consume(true,true,false,true)==TorqueRoute.Vanilla, "One grid command regardless of gyro count");
+    state.Remove(a);
+    Check(!gate.CanRelease(first.Id) && gate.Owner == second.Id &&
+        GridCoordinator.TopologyChange(false,0) == null, "Standby removal preserves controller");
+    var replacement = state.Observe(a);
+    state.Set(a,replacement.Id,true);
+    Check(replacement.Id != first.Id && replacement.Target == null &&
+        Grid().Standby(replacement.Id,true), "Replacement has no inherited target or authority");
+    Check(gate.CanRelease(second.Id) && gate.CanRelease(null), "Controller Off and pilot Off can release");
+    state.Remove(b);
+    gate.Stop("Gyro removed or tracking off");
+    for (int i=0; i<60; i++) gate.Tick(null,false,false,true,1d/60);
+    Check(!gate.Pending && gate.Owner == null && Choose(second.Id) == null,
+        "Removal never promotes a standby or rebinds a stale terminal identity");
+    foreach (var reason in new[] { GridCoordinator.TopologyChange(true,0),
+        GridCoordinator.TopologyChange(false,2), "Manual takeover", "Target changed", "Session ended" })
+    {
+        state.Select(a,replacement.Id,TargetChoice.Highlight(3));
+        Check(reason != null && gate.Arm(Choose(replacement.Id),true), $"Explicit engagement before {reason}");
+        for (int i=0; i<36; i++) gate.Tick(null,false,false,true,1d/60);
+        gate.Stop(reason!);
+        Check(!gate.Pending && !gate.Tick(null,false,false,true,1d/60) && gate.Owner == null &&
+            gate.Consume(true,true,false,true)==TorqueRoute.Vanilla, $"{reason} leaves no inherited command");
+    }
 }
 
 static void CheckImpulseOwnership()

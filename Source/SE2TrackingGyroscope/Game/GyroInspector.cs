@@ -62,11 +62,14 @@ internal sealed class GyroInspector
         panel.Children.Add(steer);
         steer.Click += (_, _) => Guard(() =>
         {
-            if (current == null || displayed is not { Designated: true } || !Matches(current)) return;
+            if (current == null || displayed is not { Designated: true, StandbyFor: null } || !Matches(current)) return;
             steer.IsEnabled = hud.IsEnabled = toggle.IsEnabled = select.IsEnabled = false;
             if (displayed.Armed) SteeringDrive.Stop("Pilot disabled", displayed.Identity);
+            // Off is immediate. The server refresh must not replay it on a later engagement.
+            var epoch = displayed.Armed ? null : SteeringDrive.EngagementEpoch;
+            if (!displayed.Armed && epoch == null) SteeringDrive.Reject("Manual input");
             sentAt = Environment.TickCount64;
-            current = current with { Steer = !displayed.Armed, ExpectedIdentity = displayed.Identity };
+            current = current with { ArmEpoch = epoch, ExpectedIdentity = displayed.Identity };
             Hooks.Submit(current);
         });
         hud.Click += (_, _) => Guard(() =>
@@ -226,7 +229,7 @@ internal sealed class GyroInspector
         if (!ReferenceEquals(request, current)) return;
         if (!Matches(request)) { Reset(); return; }
         sentAt = 0;
-        current = request with { Desired = null, ExpectedIdentity = null, Hud = null, Steer = null };
+        current = request with { Desired = null, ExpectedIdentity = null, Hud = null, ArmEpoch = null };
         displayed = reading;
         if (reading == null) { panel.IsVisible = false; return; }
         if (misses >= 8) return;
@@ -254,10 +257,12 @@ internal sealed class GyroInspector
         if (select.IsVisible)
             select.Content = $"Select Target  ·  {OreWheel.NameOf(reading.Target)}";
         steer.IsVisible = reading.Designated && SteeringDrive.Available;
-        steer.Content = $"Enable Steering  ·  {(reading.Armed ? "On" : "Off")}  ·  {SteeringDrive.Mode}";
+        steer.Content = reading.StandbyFor is long owner ? $"Standby  ·  Disable gyro #{owner} first" :
+            $"Enable Steering  ·  {(reading.Armed ? "On" : "Off")}  ·  {SteeringDrive.Mode}";
         hud.IsVisible = reading.Designated && Hooks.FeedbackAvailable;
         hud.Content = reading.ShowHud ? "Show Tracking HUD  ·  On" : "Show Tracking HUD  ·  Off";
-        steer.IsEnabled = hud.IsEnabled = toggle.IsEnabled = select.IsEnabled = true;
+        steer.IsEnabled = reading.StandbyFor == null;
+        hud.IsEnabled = toggle.IsEnabled = select.IsEnabled = true;
         panel.IsVisible = true;
     }
 }

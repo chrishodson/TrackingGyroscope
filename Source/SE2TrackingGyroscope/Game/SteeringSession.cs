@@ -145,39 +145,42 @@ internal sealed partial class OreDetection
     // Authority is independent of the most recently displayed HUD and its visibility.
     private readonly Dictionary<long, Source> stations = new();
     private Source? pinned;
+    private GridWatch? watch;
     private Entity? seatedPilot;
     private OreDetectionId? pinnedTarget;
     private Guid? pinnedOre;
 
     private void ClearPilot()
     {
+        watch?.Dispose();
+        watch = null;
         pinned = null;
         seatedPilot = null;
         pinnedTarget = null;
         pinnedOre = null;
     }
 
-    internal void EngagePilot(Designations<Entity> state, Hooks.LocalPilot? local, long? selected, long? epoch = null)
+    internal void EngagePilot(Designations<Entity> state, Hooks.LocalPilot? local, long? selected, long epoch)
     {
+        bool shortcut = !selected.HasValue;
         if (SteeringDrive.Owner != null) { SteeringDrive.Reject("Another controller active"); return; }
-        if (!selected.HasValue)
+        if (stations.Count == 0)
         {
-            // A keyboard request must identify exactly one designated block, even if another is Off.
-            if (stations.Count == 0)
-            {
-                SteeringDrive.Reject("No eligible seated gyro");
-                return;
-            }
-            var grid = stations.Values.First().Grid;
-            var ids = state.Designated.Where(x => grid != null &&
-                x.Key.TryGet<CubeBlockComponent>()?.Grid == grid).Take(2).ToArray();
-            if (ids.Length != 1)
-            {
-                SteeringDrive.Reject(ids.Length > 1 ? "Choose gyro in terminal" : "No eligible seated gyro");
-                return;
-            }
-            selected = ids[0].Value.Id;
+            SteeringDrive.Reject("No eligible seated gyro");
+            return;
         }
+        var seat = stations.Values.First().Seat;
+        var grid = seat.Grid;
+        if (grid == null || stations.Values.Any(s => s.Seat != seat || s.Grid != grid))
+        {
+            SteeringDrive.Reject("Ambiguous pilot grid");
+            return;
+        }
+        var control = SteeringDrive.ControlOn(world.Scene, grid.Entity.DEntity);
+        var ids = state.Designated.Where(x => world.IsEntityInScene(x.Key) &&
+            x.Key.TryGet<CubeBlockComponent>()?.Grid == grid).Select(x => x.Value.Id);
+        selected = control.Choose(ids, selected, out var rejection);
+        if (!selected.HasValue) { SteeringDrive.Reject(rejection!); return; }
         if (!stations.TryGetValue(selected.Value, out var station))
         {
             SteeringDrive.Reject("Check cockpit, access and target");
@@ -185,11 +188,23 @@ internal sealed partial class OreDetection
         }
         var reason = Invalid(station, local);
         if (reason != null) { SteeringDrive.Reject(reason); return; }
-        if (!SteeringDrive.Arm(selected.Value, world.Scene, station.Grid.Entity.DEntity, local!.ClientGrid, epoch)) return;
+        ClearPilot();
+        watch = new GridWatch(world, grid.Entity, selected.Value);
+        try
+        {
+            watch.Start();
+            if (!SteeringDrive.Arm(selected.Value, world.Scene, grid.Entity.DEntity, local!.ClientGrid, epoch))
+            {
+                ClearPilot();
+                return;
+            }
+        }
+        catch { ClearPilot(); throw; }
         pinned = station;
         seatedPilot = station.Seat.Entity.Get<SeatComponent>().Pilot;
         pinnedTarget = locks[selected.Value].LastId;
         pinnedOre = station.Entry.Target;
+        Log.Write($"[Grid] Controller #{selected.Value} armed via {(shortcut ? "shortcut" : "terminal")}. Other designated gyros standby.");
         Hooks.WatchFocus();
     }
 
@@ -243,7 +258,9 @@ internal sealed partial class OreDetection
         if (s.Grid.HasActiveParkingBrake ||
             s.Grid.Entity.TryGet<GridPhysicsComponent>()?.GridMotionType != BodyArgs.Motion.Dynamic)
             return "Grid parked or static";
-        if (!s.Gyro.Data.Has<GyroscopeData>() || !SteeringSafety.Working(s.Gyro.Data.Has<DisabledTag>(),
+        if (!s.Gyro.Data.Has<GyroscopeData>() ||
+            s.Gyro.Data.Get<GyroscopeData>().ParentGrid != s.Grid.Entity.DEntity) return "Gyro grid changed";
+        if (!SteeringSafety.Working(s.Gyro.Data.Has<DisabledTag>(),
             s.Gyro.Entity.TryGet<FunctionalBlockComponent>()?.Working,
             s.Gyro.Data.Get<GyroscopeData>().MaxTorque)) return "Gyro offline";
         if (!s.Grid.Data.Has<TargetControlData>() && !s.Grid.Data.Has<AngularControlData>())

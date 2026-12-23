@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 0.0.8 — 2026-12-22
+
+Validated multi-gyroscope coordination on retail Steam SE2 4.1.1.97. All 383 offline checks and all eight feature compatibility checks passed.
+
+- Select the controller explicitly through its terminal when multiple gyros are designated. Show the controller number on standby blocks and disable competing engagement. Decimal remains available for Off.
+- Preserve individual targets and restrict the armed HUD to the controller. Protect pending requests against changes of pilot or controller. Disarm on controller removal, grid removal, split or block addition without automatic promotion.
+- Retain native torque aggregation and the 0.0.7b solver. Added blocks conservatively invalidate control because no dedicated merge signal was verified. Ordinary construction can therefore require re-engagement.
+- The dry run confirmed ambiguity rejection, terminal selection, standby, HUD priority and explicit Off. Live flight aligned Red (Up) with Nickel from 105.61° to 0.07° and Blue (Forward) with Copper from 99.32° to 0.06°. Red released before Blue armed. All 439 observed angular applications matched the queued impulses across those two bounded turn captures. Decimal Off cleared ownership and pending work at the current heading.
+- Removing Yellow's designation preserved Blue control. Removing Blue's designation while armed in UI pause disarmed steering without promoting Red. Physical removal of Red with steering Off released the last detector subscription. Physical removal of an armed gyro remains untested because exiting the cockpit disarms steering.
+- At unload all four engagements had ended. Camera follow was inactive in all 142 captured Off frames. Six HUD attachments detached with their parents cleared. One detector subscription was released. Session cleanup completed at 23:33:12.389 with no subsequent plugin activity or plugin errors.
+- After application loop exit, SE2 reported the known `FirstLogMessageException` for `Blacklisted module detected: 0Harmony.dll (injected by Harmony)`. The game’s report sender exited with code 0. Continue monitoring without suppression.
+- Future authorized flight tests default to live mode with steering Off. Reserve dry run for a specific identified risk. The plugin's fallback for missing or invalid settings is unchanged.
+
 ## 0.0.7 — 2026-12-22
 
 Validated build 0.0.7b on retail Steam SE2 4.1.1.97. The tag preserves the tested build identifier. Steering starts Off and dry run remains the launch default.

@@ -141,6 +141,12 @@ installed game content.
 4. Keep the initial selector focused on ore material. Obtain approval before adding target categories.
 5. Record completed work under Unreleased in CHANGELOG.md. Keep unresolved decisions and validation tasks in TODO.md. Label static inspection, successful builds and in-game results separately. For documentation-only work, verify the files without building or launching SE2.
 
+## Development world playtests
+
+Default to live mode for authorized flight tests, with steering initially Off. Use dry run only when a specific risk justifies it and explain that risk first. Stage the chosen mode in the project-local launch settings and verify the loaded mode before engagement. Continue to require launch authorization and explicit pilot engagement.
+
+Refer to the three test gyroscopes by color in guidance and reports. Use Blue (Forward), Red (Up in the v0.0.8 Nickel test) and Yellow. Match runtime numbers to the current session using mounting direction and pilot observations. Never assume that designation numbers or ore choices persist between sessions.
+
 ## Milestone status report
 
 End every development milestone response, starting with 0.0.1, with a copyable plain-text code block for the user's other ChatGPT conversation. Keep it to five lines whenever possible. Use the current version and choose one result. Include exact error or warning text when relevant. State whether the user should keep SE2 running, close it or leave it closed. This recommendation does not authorize starting or stopping the game.

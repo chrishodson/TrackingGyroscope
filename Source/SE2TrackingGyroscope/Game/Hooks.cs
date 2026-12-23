@@ -31,10 +31,10 @@ internal static partial class Hooks
     // The UI can request an inspection or an explicit state change. Only the
     // corresponding server update may dereference the terminal's secure IDs.
     internal sealed record Request(Session World, EntityId Accessor, EntityId Block,
-        bool? Desired, long? ExpectedIdentity, bool? Hud = null, bool? Steer = null);
+        bool? Desired, long? ExpectedIdentity, bool? Hud = null, long? ArmEpoch = null);
     internal sealed record Reading(long Identity, bool Designated, string Cell,
         Vector3D Position, Vector3 Forward, Vector3 Mount, Guid? Target, TargetFeedback Feedback,
-        bool ShowHud, string Coverage, string Steering, bool Armed);
+        bool ShowHud, string Coverage, string Steering, bool Armed, long? StandbyFor);
 
     public static void Declare()
     {
@@ -200,21 +200,25 @@ internal static partial class Hooks
         }
         if (request.Hud is bool show && state.SetHud(entity, request.ExpectedIdentity, show))
             Log.Write($"Gyro #{entry.Id} Show Tracking HUD={show}");
-        if (request.Steer is bool arm && request.ExpectedIdentity == entry.Id && entry.Designated)
+        if (request.ArmEpoch is long epoch && request.ExpectedIdentity == entry.Id && entry.Designated)
         {
             try
             {
-                if (!arm) SteeringDrive.Stop("Pilot disabled", entry.Id);
-                else if (Detectors.TryGetValue(request.World, out var service))
-                    service.EngagePilot(state, pilotIdentity, entry.Id);
+                if (Detectors.TryGetValue(request.World, out var service))
+                    service.EngagePilot(state, pilotIdentity, entry.Id, epoch);
                 else SteeringDrive.Reject("Select an acquired ore");
             }
             catch (Exception ex) { SteeringDrive.Fault(ex); }
         }
         var info = TargetFeedback.Resolve(live.On ? entry.Signal : SignalState.Unavailable,
             pose.Position, (Vector3D)pose.Forward, entry.Centre, SteeringDrive.PoweredAlignment(entry.Id));
+        var control = SteeringDrive.ControlOn(request.World.Scene, block.Grid.Entity.DEntity);
+        var standby = control.Standby(entry.Id, entry.Designated);
+        var status = !entry.Designated ? "Steering OFF" : standby ? $"Standby · gyro #{control.Owner} controls" :
+            control.Owner == entry.Id ? $"Controller · {SteeringDrive.Status(entry.Id)}" :
+            SteeringDrive.Owner == null ? SteeringDrive.Status(entry.Id) : "Steering OFF";
         return new(entry.Id, entry.Designated, $"{cell.X}, {cell.Y}, {cell.Z}", pose.Position,
             pose.Forward, pose.Mount, entry.Target, info, entry.ShowHud, live.On ? entry.Coverage : "",
-            SteeringDrive.Status(entry.Id), SteeringDrive.Owner == entry.Id);
+            status, control.Owner == entry.Id, standby ? control.Owner : null);
     }
 }

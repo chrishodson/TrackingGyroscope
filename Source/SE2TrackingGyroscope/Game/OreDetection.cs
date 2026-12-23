@@ -138,10 +138,14 @@ internal sealed partial class OreDetection(Session world) : IDisposable
 
     internal void Drop(long gyro)
     {
-        if (source?.Entry.Id == gyro) ResetSource();
-        SteeringDrive.Stop("Gyro removed or tracking off", gyro);
+        if (source?.Entry.Id == gyro) source = null;
+        if (pinned?.Entry.Id == gyro)
+        {
+            SteeringDrive.Stop("Gyro removed or tracking off", gyro);
+            ClearPilot();
+        }
+        if (pinned == null && source == null) Hooks.ClearFeedback();
         stations.Remove(gyro);
-        if (pinned?.Entry.Id == gyro) ClearPilot();
         locks.Remove(gyro);
         leases.DropOwner(gyro);
     }
@@ -168,7 +172,6 @@ internal sealed partial class OreDetection(Session world) : IDisposable
     {
         source = null;
         stations.Clear();
-        var owner = SteeringDrive.Owner;
         var requests = state.Requested.ToArray();
         var ids = requests.Select(x => x.Value.Id).ToHashSet();
         foreach (var id in locks.Keys.Where(id => !ids.Contains(id)).ToArray()) locks.Remove(id);
@@ -184,7 +187,7 @@ internal sealed partial class OreDetection(Session world) : IDisposable
         {
             var access = CheckAccess(entity, entry.Id, player, out var block, out var seat);
             if (entry.ShowHud && seat != null && block?.Grid is { } gridForHud &&
-                (owner == null ? source == null || entry.Focus > source.Value.Entry.Focus : entry.Id == owner))
+                (source == null || entry.Focus > source.Value.Entry.Focus))
                 source = new(block, gridForHud, seat, entry);
             if (!access.Granted || block?.Grid is not { } grid)
             {

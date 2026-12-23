@@ -1,4 +1,12 @@
-# Tracking Gyroscope 0.0.7b
+# Tracking Gyroscope 0.0.8
+
+## Choosing a controller
+
+With multiple designated gyros on the piloted grid, open the intended gyro's terminal, select an acquired ore and click **Enable Steering**. Close the terminal to leave UI pause. Other designated gyros show **Standby** and identify the controller. They keep independent ore and HUD settings. Their steering buttons stay disabled while another gyro controls the grid.
+
+Tap **Numpad Decimal** to disengage, or switch steering off on the controller. Then explicitly enable the next gyro. Decimal can engage only when exactly one gyro is designated, even if only one of several has acquired a target. Hiding the controller HUD hides the tracking display until steering is Off or that HUD is enabled again.
+
+Removing the controller never activates a replacement. Splitting the grid or adding blocks can disengage steering. This precaution covers potential merges as well as ordinary construction. Recheck the grid and explicitly engage again if appropriate.
 
 ## Cockpit input comparison
 
@@ -50,13 +58,15 @@ Single-player terminal prototype. Open the grid's **Control Panel** and select o
 
 ## Steering preflight
 
+For authorized flight tests, default to **LIVE**. Use **DRY RUN** only when a specific risk justifies a non-powered check. Confirm the loaded version, mode and steering Off in the startup log before engagement. Allow room to turn.
+
 1. Sit in the cockpit of an unparked, dynamic grid you own. Use a working gyro and same-grid detector. Select an ore with **Numpad 0** and wait for a valid target.
 2. With one designated gyro, tap **Numpad Decimal**. With several, open that gyro's terminal from the cockpit and click **Enable Steering**. Close the terminal to leave UI pause. Only one gyro can steer. Its HUD has priority if enabled.
-3. Confirm **Steering DRY RUN · Active**. This calculates commands without applying them. Compare the mounted direction with the target and inspect `[Steer]` logs for the native mode, error in degrees, world correction axis and actual and desired rates in rad/s. The command cap is approximately 0.17453 rad/s.
+3. Confirm **Steering LIVE · Active** for powered tests. Closing the terminal while armed can start rotation. Compare the mounted direction with the target and inspect `[Steer]` logs for the native mode, error in degrees, world correction axis and actual and desired rates in rad/s. The command cap is approximately 0.17453 rad/s.
 4. Pitch, yaw or roll to disengage. Steering must stay Off with the ore selected after input goes neutral. Translation alone should have no effect. Opening the wheel suspends steering.
 5. Only while steering is active, tap the steering key or turn off **Enable Steering** to disarm without clearing the ore. Target loss or replacement, changing ore, Tracking Off, power or access loss, and leaving the seat require explicit re-engagement.
 
-The optional local `steering.json` beside the loaded DLL is read at startup. Defaults are `{"DryRun":true,"Diagnostics":true,"Deadband":0.02}`. Deadband accepts 0 through 0.1. Diagnostics controls periodic command samples. Missing or invalid configuration defaults to dry run. Keep dry run enabled for initial validation. A separately approved powered test requires setting `DryRun` to `false` before launch and then explicitly engaging in game.
+The plugin reads the local `steering.json` beside the deployed DLL at startup. Set `DryRun` to `false` before an authorized live launch. Missing or invalid configuration still falls back to dry run. Deadband accepts 0 through 0.1. Diagnostics controls periodic command samples. Both modes require explicit engagement in game.
 
 The inspector shows the block's name, session number, grid cell and mount direction. Three signed X/Y/Z indicators visualize its world forward vector. It samples roughly every 400 ms. The log retains detailed coordinates and forward vectors.
 
@@ -107,7 +117,7 @@ save you care about first.
 
 ## 0.0.3 wheel regression checklist
 
-1. Check version 0.0.7b, all eight features ON, both sessions and no new plugin errors.
+1. Check version 0.0.8, all eight features ON, both sessions and no new plugin errors.
 2. Without a detector, verify 14 equal slices, native icons and localized names for Iron, Nickel, Cobalt, Copper, Gold, Silver, Platinum, Uranium, Titanium, Chromium, Lead, Magnesium, Silicon and Ice. Confirm hover and current markers.
 3. Try both input modes. Test Escape, empty release, explicit Off and focus loss. Confirm cancellation preserves the prior choice and cursor mode returns to normal.
 4. Designate two gyros. Check cockpit access requires choosing one. Change one preference and verify the other is unaffected. Replace a block and confirm the replacement starts empty.
